@@ -44,7 +44,7 @@ closes. Separate cancellation sources control whole-file and selected-detail wor
 | `TokenDialog.cs` | Reviews `TokenGenerator.Draft`, edits names/types/formats, returns `ResultSource`. Existing metadata follows group index. |
 | `TokenFormatDialog.cs` | Builds a decoded format using presets, symbols and editable text; returns `ResultFormat`. |
 | `SubmessageDialog.cs` | Owns an editable submessage model. Commits the previous tree node before switching; supports add/remove/reorder and draft testing. Returns `ResultSource`. |
-| `EventMappingDialog.cs` | Edits a table of direct assignments; helper controls add/update a target. Pending helper input must be applied or cleared. Diagnostics are advisory except structural validation. |
+| `EventMappingDialog.cs` | Edits a table of direct `event.*` and `additionaldata.*` assignments; helper controls add/update a target. Pending helper input must be applied or cleared. Diagnostics are advisory except structural validation. |
 | `AdvancedDialog.cs` | Edits severity rules and processor source blocks; templates append to the draft. |
 | `ParserSourceDialog.cs` | Edits a complete source string for batch retesting; validates with `ParserEvaluator` before accepting. |
 
@@ -90,7 +90,7 @@ differences. Read-only controls must not apply undo commands.
 ### HelpTopics.cs
 
 Stores the bundled English topic catalog as `HelpTopic` records. It documents product
-behavior and ArcSight concepts with source page references. Keep limitations in
+behavior and connector concepts with source page references. Keep limitations in
 sync with the implementation; do not describe an unsupported conversion as executed.
 
 ### HelpUi.cs

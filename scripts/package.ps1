@@ -4,12 +4,12 @@ param([string]$Destination = '')
 $ErrorActionPreference = 'Stop'
 $repositoryRoot = Split-Path $PSScriptRoot -Parent
 if ([string]::IsNullOrWhiteSpace($Destination)) {
-    $Destination = Join-Path $repositoryRoot 'GitHub-Ready/ArcSight-Parser-Designer'
+    $Destination = Join-Path $repositoryRoot 'GitHub-Ready/Connector-Parser-Studio'
 }
 $Destination = [IO.Path]::GetFullPath($Destination)
 if (Test-Path -LiteralPath $Destination) { throw "Destination already exists: $Destination. Choose a new empty destination." }
 $applicationOutput = Join-Path $repositoryRoot 'build/verify/bin/ParserDesigner/release'
-foreach ($name in @('ArcSight.ParserDesigner.exe', 'ArcSight.ParserDesigner.dll', 'ParserCore.dll', 'ArcSight.ParserDesigner.deps.json', 'ArcSight.ParserDesigner.runtimeconfig.json')) {
+foreach ($name in @('ConnectorParserStudio.Windows.exe', 'ConnectorParserStudio.Windows.dll', 'ParserCore.dll', 'ConnectorParserStudio.Windows.deps.json', 'ConnectorParserStudio.Windows.runtimeconfig.json')) {
     if (-not (Test-Path -LiteralPath (Join-Path $applicationOutput $name))) { throw 'Run scripts/verify.ps1 successfully before packaging.' }
 }
 

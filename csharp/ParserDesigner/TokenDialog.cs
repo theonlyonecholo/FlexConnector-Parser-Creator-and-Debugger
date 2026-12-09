@@ -1,5 +1,5 @@
-using ParserCore;
 using System.Text.RegularExpressions;
+using ParserCore;
 
 namespace ParserDesigner;
 
@@ -31,6 +31,7 @@ internal sealed class TokenDialog : Form
             RowHeadersVisible = false,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill
         };
+        table.DataError += (_, e) => e.ThrowException = false;
         foreach (string column in new[] { "Group → token", "Name" })
             table.Columns.Add(column, column);
         var types = new DataGridViewComboBoxColumn { Name = "Type", HeaderText = "Type", FlatStyle = FlatStyle.Flat };
@@ -64,7 +65,7 @@ internal sealed class TokenDialog : Form
             "Select a type from the list. Date / Time / TimeStamp / RegexToken suggest a default format when the field is empty.\n" +
             "Format builder… opens templates and format symbols. Existing formats are preserved when changing type; check them.\n" +
             "Apply also writes the current regex. Unused tokens are removed; event mapping and submessage references are not renamed.\n" +
-            "Numbering follows .NET. Named groups may be numbered differently in Java / ArcSight.\n" +
+            "Numbering follows .NET. Named groups may be numbered differently in Java.\n" +
             "Snippet: raw token text from the first match in the current Message; the last capture for a repeated group. No type conversion."
         };
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 50, Padding = new Padding(8) };
@@ -74,9 +75,10 @@ internal sealed class TokenDialog : Form
         design.Click += (_, _) =>
         {
             table.EndEdit();
-            if (table.CurrentCell is null)
+            if (table.Rows.Count == 0)
                 return;
-            var row = table.Rows[table.CurrentCell.RowIndex];
+            int rowIndex = table.CurrentCell?.RowIndex ?? 0;
+            var row = table.Rows[rowIndex];
             using var dialog = new TokenFormatDialog(Convert.ToString(row.Cells[2].Value) ?? "String", Convert.ToString(row.Cells[3].Value) ?? "");
             if (dialog.ShowDialog(this) == DialogResult.OK)
                 row.Cells[3].Value = dialog.ResultFormat;
@@ -109,7 +111,7 @@ internal sealed class TokenDialog : Form
         Theme.Apply(this);
         table.Columns[4].ToolTipText = "Text captured for the token in the first Message match. Hover over the cell for a longer snippet. Not written to the configuration.";
         var previewCancellation = new CancellationTokenSource();
-        FormClosed += (_, _) => { previewCancellation.Cancel(); previewCancellation.Dispose(); };
+        FormClosed += (_, _) => previewCancellation.Cancel();
         Shown += async (_, _) =>
         {
             var cancellation = previewCancellation.Token;

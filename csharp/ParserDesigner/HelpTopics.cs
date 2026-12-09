@@ -7,28 +7,29 @@ internal static class HelpTopics
     public static readonly HelpTopic[] All =
     [
         new("field-catalog", "Event field catalog: types, limits and local definitions", """
-In Event mapping, the field catalog shows each field's type and documented length. Selecting a field displays ranges, special restrictions and the documentation source. These are reference limits: the preview does not truncate values or run ArcSight conversions.
-Built-ins follow the OpenText FlexConnector CE 24.3 guide (July 2024), pages 184–189. A length of n/a differs from an unspecified limit. Source ambiguities are marked. Verify limits for the deployed connector and destination.
+In Event mapping, the field catalog shows each field's type and documented length. Selecting a field displays ranges, special restrictions and the documentation source. These are reference limits: the preview does not truncate values or run connector conversions.
+Built-ins follow the connector CE 24.3 guide (July 2024), pages 184–189. A length of n/a differs from an unspecified limit. Source ambiguities are marked. Verify limits for the deployed connector and destination.
+The catalog also follows the public event format reference, Version 27 (April 2024): it adds agentSeverity, eventOutcome, reason, deviceDirection, the device/source/destination process IDs and deviceCustomFloatingPoint1-4 (Double); interface names allow 128 characters and URI fields 2048. Fields the standard reserves for event consumers (agent* other than agentSeverity, customer*, zone references, geo-location, eventId, parserVersion, parserIdentifier) are marked, and Event mapping and the schema check warn when a parser sets them.
 Manage fields opens the local catalog editor. New field creates a definition; Save definition persists its key, type, length, restrictions and source. Editing a built-in creates a local override. Remove override / custom field restores the vendor entry or removes a custom entry. Existing parser assignments are retained.
 Save before switching entries or closing; unsaved form changes are discarded. Saved catalog changes remain even if you cancel the mapping dialog.
-Definitions are stored in event-fields.json under the user's local application-data directory / ArcSightParserDesigner. The exact path is shown in the manager. They survive restarts and upgrades. No server is contacted.
-Adding an entry does not create a field in ArcSight's schema. Verify target support. Type names are editable for future vendor additions, but defining a type does not implement its conversion.
+Definitions are stored in event-fields.json under the user's local application-data directory / ConnectorParserStudio. The exact path is shown in the manager. They survive restarts and upgrades. No server is contacted.
+Adding an entry does not create a field in connector's schema. Verify target support. Type names are editable for future vendor additions, but defining a type does not implement its conversion.
 """),
         new("presets", "Regex preset library and selection groups", """
 The cross-platform main and submessage regex editors share Regex presets. Select literal text in the regex editor, such as 192.0.2.1, then open the library, choose IPv4 and click Check and replace selection.
 The preset must match the entire selection as literal text, not as another regex. A mismatch, invalid expression or timeout leaves the editor unchanged. The resulting full regex must also compile. A single example does not prove that other logs still match.
 New creates a preset. Edit Name, Regex and Description, then Save preset. Delete removes the selected saved preset. Save edits before applying them; closing or choosing another preset discards unsaved form edits.
-The library is stored locally in regex-presets.json under the user's local application-data directory / ArcSightParserDesigner. The exact path is shown in the dialog. It is shared by both editors and persists across restarts and application upgrades. No network service is used.
+The library is stored locally in regex-presets.json under the user's local application-data directory / ConnectorParserStudio. The exact path is shown in the dialog. It is shared by both editors and persists across restarts and application upgrades. No network service is used.
 Built-ins include IPv4, IPv6, ASCII FQDN labels, colon-separated MAC, unsigned integer and UUID text shape. Read each description for limitations. All can be edited or removed.
 Replacement adds a noncapturing wrapper (?:...) so alternatives stay scoped. Groups inside a custom preset still count. Group selection wraps the selected regex text in a capturing group; it does not escape it. Review token counts and submessage field order after adding captures. Both edits can be undone with Ctrl+Z.
-This is a .NET preview; validate the parser in the target ArcSight Java runtime before deployment.
+This is a .NET preview; validate the parser in the target connector Java runtime before deployment.
 """),
-        new("assistance", "Cross-platform: parser suggestions and regex elements", """
-The Avalonia edition provides Suggest parser: paste 2–200 events, one per line, then Generate and validate. All inference runs locally without uploading logs. Review the .properties proposal and sample coverage before using it. Applying replaces the working draft only after confirmation; Save writes it to disk.
+        new("assistance", "Cross-platform: regex elements and configuration checks", """
+Use Check configuration to see suggested fixes in Diagnostics.
 
 Whitespace-separated and key=value fields, including quoted values, are supported. Similar structures yield a main regex and tokens. Different structures yield ordered alternatives in a default submessage. Known keys suggest event fields; unknown fields use up to six custom-string slots. Textual severity labels use conventional mappings that require review. Numeric severity scales, extra processor files and timestamp formats require manual configuration. Matching all supplied samples does not prove correctness on unseen events.
 
-In Event mapping, snippets show raw tokens from the first match of the working regex and Message. Repeated groups use their last capture. Hover for more text. String constants can be displayed, but general ArcSight operations, submessage overrides and conversions are not executed by this preview.
+In Event mapping, snippets show raw tokens from the first match of the working regex and Message. Repeated groups use their last capture. Hover for more text. String constants can be displayed, but general connector operations, submessage overrides and conversions are not executed by this preview.
 
 Press F5 and open Regex elements. Use the Element arrows, select a row or click inside the regex on that tab. The selected source element and its text spans are highlighted, including literals, classes, quantifiers and groups. Repeated elements may have multiple captures. Zero-length assertions show positions; skipped alternatives have no captures.
 
@@ -36,8 +37,16 @@ Element stepping follows source order, not internal backtracking. When the compl
 
 In the cross-platform Submessages workbench, The extracted submessage.token value and Regex remain visible above tabs for Captures, Regex elements, Fields / types, Mappings and Diagnostics. Press F5 or enable Automatic preview. Capture rows and regex groups highlight positions relative to the body token; Element arrows also select literals and other atoms. The selected pattern is tested independently against the body, even if another alternative wins routing. Actual route remains visible separately; a NOT used notice prevents confusing this independent preview with connector routing. Editing cancels stale previews. The Original log tab holds the editable full event. Body and ID token dropdowns list declared main tokens. Changing the body token or original log automatically re-extracts the body. Pattern edits keep the body visible even if a submessage regex is invalid. Press F5 to refresh debugging; the body label explains extraction failures. Trim submessage affects matching while the view preserves the raw token. These controls are shared by Windows, Linux and macOS builds.
 """),
+        new("appearance", "Appearance: theme, density and command groups", """
+The cross-platform main window groups its commands: File (New, Open, Save, Save as, Load message), Parser (Tokens, Submessages, Event mapping, Category maps, Severity / processors) and Testing (Event preview / tests, Test log file).
+
+The two selectors in the header change the appearance of every open window immediately:
+Theme: Light, Dark, or System theme (follows the operating system setting).
+Density: Comfortable (the original control sizes) or Compact (shorter controls, list rows and tabs for small or scaled screens).
+The choice is saved for the current user in appearance.properties in the application data folder. Capture highlights use the same colors in both themes, with dark text for contrast.
+"""),
         new("start", "Getting started: from log to event", """
-A parser describes how to turn original log text into a structured ArcSight event. The regex recognizes text, tokens name captured values, and mappings assign them to event.* fields.
+A parser describes how to turn original log text into a structured connector event. The regex recognizes text, tokens name captured values, and mappings assign them to event.* fields.
 
 Processing overview
 1. The connector receives a record. Input handling and multiline assembly depend on the connector type.
@@ -57,7 +66,7 @@ Regex: status=(\d+) message=(.*)
 Group 1 contains 404; group 2 contains Resource missing.
 Map Status to event.deviceSeverity and Message to event.message.
 
-A successful local test confirms regex matches, not the complete correctness of the ArcSight event. Verify the parser in the target connector before deployment.
+A successful local test confirms regex matches, not the complete correctness of the connector event. Verify the parser in the target connector before deployment.
 Reference: FlexConn_DevGuide.pdf, pp. 69–76.
 """),
         new("regex", "Regex, Message and the debugger", """
@@ -122,7 +131,7 @@ Types
 String: text, such as a user name or message.
 Integer: whole number from -2147483648 to 2147483647, such as a port.
 Long: whole number from -9223372036854775808 to 9223372036854775807.
-Double: decimal number; the guide documents it for ESM domain field sets (p. 204).
+Double: decimal number; the guide documents it for event domain field sets (p. 204).
 IPAddress: IPv4; IPv6 with ipv6.aware=true. Check the configuration before switching a parser to IPv6.
 IPv6Address: the guide specifies 16 bytes represented as 32 hexadecimal characters.
 MacAddress: MAC address, e.g. 00:06:3E:22:51:B9, also with hyphens.
@@ -137,7 +146,7 @@ The local regex debugger shows raw captures; it does not perform these type conv
 Reference: guide, pp. 71, 196–197 and 204.
 """),
         new("formats", "Date, time and RegexToken formats", """
-A format tells the connector how to read a token value. It is not a regex. It uses ArcSight/Java symbols, not .NET formatting.
+A format tells the connector how to read a token value. It is not a regex. It uses Java symbols, not .NET formatting.
 
 Format builder
 Choose a template and edit Format. Clicking a symbol inserts it at the cursor or replaces selected text. Apply format returns the value to the token row. Clear format empties the field; Cancel discards the draft. Ctrl+Z undoes text edits.
@@ -164,7 +173,7 @@ The builder produces configuration text; it does not validate conversion of a pa
 Reference: guide, pp. 138 and 196–197.
 """),
         new("mapping", "Event mapping and operations", """
-Normalization maps different logs to common ArcSight fields. A token is an input variable; event.* is a target event field.
+Normalization maps different logs to common connector fields. A token is an input variable; event.* is a target event field.
 
 Direct mapping
 event.sourceAddress=ClientIp
@@ -186,8 +195,12 @@ Event mapping editor
 Choose a target field to see its expected type. Token mode lists declared tokens, Constant creates __stringConstant, and Expression stores an entered operation. Add / update inserts the draft into the table or updates the same field. Add or clear any unfinished draft above the table before applying.
 In the cross-platform edition, Search tokens filters names and captured sample values. The token dropdown includes a short raw-value snippet. Category maps creates exact event-class-ID CSV mappings and provides a persistent, editable category dictionary. Save the CSV and then save the returned parser configuration.
 Double-click table cells to edit existing mappings. Remove mapping deletes the selected row. Apply to configuration writes changes into the main text; then Save. Cancel discards the draft. Direct event.* mappings are separate from submessage mappings and other properties, which the editor preserves.
+Additional data
+additionaldata.name=Token sends a vendor-specific name=value pair with the event, outside the schema fields. In the cross-platform edition, Additional data starts such a target; in both editions you can type additionaldata.name as the target field. Names may contain letters, digits, _, - and dots. additionaldata.enabled and additionaldata.duplicate.keys.allowed are settings, not entries, and are left unchanged. A warning appears when additionaldata.enabled=false, because the connector then drops the entries.
+Event format guidelines for these names: one alphanumeric word, preferably VendorProductKeyName (for example AcmeFirewallRuleGroup), and not an event extension dictionary name such as sourceUserName or suser. The editor warns otherwise. Additional data is kept in downstream event consumers and is searchable as text, but it is not available to reports or correlation rules; use a dictionary field when one fits.
+
 The editor rejects duplicate fields and empty expressions. Diagnostics warn about unknown direct tokens, type mismatches against the field catalog, missing event.name, or requestUrl/URI conflicts. Warnings do not prevent saving because another parser component may supply values. Custom event fields can be entered manually.
-The application does not execute general ArcSight operations or event mapping. Type checks cover direct tokens, not expression return types. A green regex match does not validate the resulting event.
+The application does not execute general connector operations or event mapping. Type checks cover direct tokens, not expression return types. A green regex match does not validate the resulting event.
 Reference: guide, pp. 71–73, Appendix A and Appendix E from p. 198.
 """),
         new("submessages", "Submessages: multiple log variants", """
@@ -210,7 +223,7 @@ Message ID: the exact value this definition handles.
 Default for unknown IDs: a definition without a messageid property. Used for undefined IDs, not when all patterns for a known ID fail.
 The default can contain several patterns, tried in order until the first match. Select Default for unknown IDs to omit messageid; an explicitly empty messageid property is different.
 Automatic preview is enabled by default in the cross-platform workbench. Regex edits and pattern selection refresh highlights after a short pause; turn it off to test manually with F5.
-The cross-platform workbench shows MESSAGE ID INPUT separately from the body. This is the raw main-token value named by submessage.messageid.token; the status distinguishes an empty capture, an undeclared token and failed extraction. Search submessages by ID, regex or mapping text; filtering preserves draft edits and original indices. In Fields / types, Choose ArcSight field opens a searchable catalog with types, restrictions and persistent custom definitions. Inside a field entry it replaces that comma-separated entry; at the end it appends a field. Undo reverses one choice. Review mappings/types/formats when changing field order. URLs and email addresses remain plain text so highlights can cover any part.
+The cross-platform workbench shows MESSAGE ID INPUT separately from the body. This is the raw main-token value named by submessage.messageid.token; the status distinguishes an empty capture, an undeclared token and failed extraction. Search submessages by ID, regex or mapping text; filtering preserves draft edits and original indices. In Fields / types, Choose event field opens a searchable catalog with types, restrictions and persistent custom definitions. Inside a field entry it replaces that comma-separated entry; at the end it appends a field. Undo reverses one choice. Review mappings/types/formats when changing field order. URLs and email addresses remain plain text so highlights can cover any part.
 
 Application limits: 1,000 submessages (indices 0–999), 1,000 patterns per submessage and 5,000 patterns total. These are local application limits.
 regex: decoded pattern for the entire submessage body.
@@ -223,7 +236,8 @@ extramappings: additional assignments, e.g. event.name=__stringConstant("Unparse
 extramappings.delimiter: separator for additional assignments (default |).
 
 Tree and order
-Add submessage adds a definition. Add pattern adds a variant to the selected definition. Remove deletes the selected pattern or entire definition. Earlier/Later changes the order. The first matching pattern wins; put specific variants before broad ones such as (.*). Indices and counts are recalculated on Apply.
+Add submessage adds a definition. Add pattern adds a variant to the selected definition. Remove deletes the selected pattern or entire definition. Earlier/Later changes the order.
+Each definition shows its pattern count; each pattern shows the start of its regex. Double-click a definition, or press Right/Left in the list, to expand or collapse its patterns; Collapse all / Expand all applies to every definition except the selected one. Parsers with more than 12 patterns open with only the selected definition expanded. Search always shows matching patterns. The first matching pattern wins; put specific variants before broad ones such as (.*). Indices and counts are recalculated on Apply.
 
 Test preview (F5) evaluates the draft against the entire selected log. Clicking inside a group highlights its field if this pattern was selected. Repeated groups show the last field value. Apply to configuration returns changes to the editor; then Save. Cancel discards the draft. Switching nodes resets the fields' text histories.
 Local testing performs routing and regex matching; fields are labels. It does not execute types, formats, mappings or extramappings.
@@ -247,6 +261,7 @@ Missing submessage: no definition for the message ID and no default.
 Submessage: mismatch: the ID is known, but no body variant matches. A default does not fix this.
 Error / timeout: a limit or processing error; inspect the details.
 Not tested: the record has not yet been evaluated.
+Hints (cross-platform edition): after a run, the window lists declared tokens that never received a value and how many unmapped additionaldata fields each event adds. Hover over the hint for the complete lists.
 
 After a fix, check previously successful logs too. A broader pattern can change the selected variant. The selected line is retained if it remains in the active filter.
 Testing uses the configuration, including trim.message and trim.submessage, rather than the main debugger's experimental switches.
@@ -272,7 +287,7 @@ Resulting property:
 severity.map.high.if.deviceSeverity=400..599
 Status 404 maps to high. Empty rules are removed. Choose rules based on event meaning, not just the size of a number.
 
-The preview supports a direct event.deviceSeverity reference to a token in the first match. General ArcSight expressions can be saved but are not evaluated in the preview. Text comparison is exact; overlapping rules are marked as ambiguous without assuming precedence. Check coverage of expected values.
+The preview supports a direct event.deviceSeverity reference to a token in the first match. General connector expressions can be saved but are not evaluated in the preview. Text comparison is exact; overlapping rules are marked as ambiguous without assuming precedence. Check coverage of expected values.
 Reference: guide, pp. 73–75.
 """),
         new("processors", "Extra processors: downstream parsers", """
@@ -281,7 +296,13 @@ An extra processor passes a value to another configuration. For example, it can 
 Choose a type and Add template. Supply the path and parameters. Indices must be consecutive: 0,1,2,... without gaps; the count is calculated on Apply. After removing a block, renumber subsequent indices.
 
 Types
-regex: another regular expression; delimited: delimiter-separated fields; json: JSON; xml: XML; keyvalue: key/value pairs; standardkeyvalue: key=value with comma-separated pairs; map: mapping file; ntsubparser: supported Windows application parsers.
+regex: another regular expression; delimited: delimiter-separated fields; json: JSON; xml: XML; keyvalue: key/value pairs; standardkeyvalue: key=value with comma-separated pairs; map: mapping file; ntsubparser: Windows event-source subparsers.
+
+ntsubparser
+ntsubparser has no filename. eventsourcefield names the field holding the Windows event source (or "Source=Message"); eventnamefield names the field to parse (default: the same field). The preview lower-cases the source and removes spaces and punctuation, then runs nt/nt_eventlog.<source>.sdkrfilereader.properties under the dependency root, falling back to nt/nt_eventlog.common.sdkrfilereader.properties. The subparser receives "Source=Message" and routes submessages by source. _include_ lines in any linked parser are expanded from the dependency root.
+
+Map files
+Getters: event.field (exact), regex.event.field (Java regex; rows are tried in order and the first full match wins) and range.event.field (inclusive low-high numbers or IP addresses; use low..high for IPv6). Setters: set.event.field, set.additionaldata.name and set.expr(a|b).event.field, whose cell is an expression over the listed fields (empty cells leave the field unchanged). Rows with the same getters: the first row wins and the trace names the duplicates; with !Flags,EnfrcUniqID the map is rejected.
 
 Parameters
 type: processor type. filename: reference to its configuration, not the parser content.
@@ -303,15 +324,15 @@ extraprocessor[0].flexagent=true
 extraprocessor[0].clearfieldafterparsing=false
 
 The guide places regular configurations in user/agent/flexagent and map files in user/agent/fcp or user/agent/aup/fcp (aup takes precedence).
-The application checks configuration structure, not file existence. It does not run linked parsers locally. Replace template paths with actual paths.
+Event preview / tests… and Test log file… run linked parsers, maps and ntsubparser locally when you choose the dependency root that contains them. Replace template paths with actual paths.
 Reference: guide, pp. 75–76.
 """),
         new("limits", "Preview scope and connector validation", """
 The application performs properties parsing/writing, regex matching and capture extraction, capture positioning and coloring, submessage routing and first-pattern selection, log file testing and a limited severity preview.
 
-It does not perform general ArcSight operations, full event mapping, token type conversions, token format processing, RegexToken substitutions, conditional mapping, linked extra processors or multiline event assembly during file testing.
+It does not perform general connector operations, full event mapping, token type conversions, token format processing, RegexToken substitutions, conditional mapping, linked extra processors or multiline event assembly during file testing.
 
-The regex engine is .NET; ArcSight uses Java. Named groups, their numbering, some constructs and Unicode behavior may differ. A local match does not confirm compatibility of every construct.
+The regex engine is .NET; connector uses Java. Named groups, their numbering, some constructs and Unicode behavior may differ. A local match does not confirm compatibility of every construct. Use Java regex check… to list the differences for your pattern and samples.
 
 Preview limits: 250,000 message characters, 16,000 regex characters, 1,000 matches and 5,000 capture rows. Total processing time is bounded, and each regex operation has a timeout. Truncated results are not a complete list of captures. Debug shows results, not internal backtracking.
 
@@ -322,7 +343,83 @@ Troubleshooting
 4. For submessages, check the body, message ID, variant order and default.
 5. Verify the resulting event's types, formats, operations, time zone, severity and linked files in the connector.
 
-ArcSight reference: FlexConn_DevGuide.pdf, especially pp. 69–76, 131–146, 177–197 and 198–204. Button behavior and limits describe this C# application. Help works offline and searches topic content as well as titles.
+connector reference: FlexConn_DevGuide.pdf, especially pp. 69–76, 131–146, 177–197 and 198–204. Button behavior and limits describe this C# application. Help works offline and searches topic content as well as titles.
+"""),
+        new("json", "JSON parsers and JSON extra processors", """
+Author and test both standalone connector JSON parsers (*.jsonparser.properties / *.sdkjsonfilereader.properties) and syslog/regex parsers that delegate a JSON payload via extraprocessor[n].type=json.
+
+Standalone JSON parsers
+1. Set trigger.node.location to the JSON event root: / for a single object per event, or an array path such as /records when one document contains multiple events.
+2. Open Tokens… to configure token[n].name, token[n].location, type, format and optional isarray. Use Discover from JSON to populate leaf paths from the sample Message.
+3. Paths can be relative to trigger.node.location (e.g. /user/name) or full paths from root (e.g. /records/user/name). Envelope fields outside an array trigger fall back to the document root.
+4. Set additionaldata.enabled=true to emit unmapped JSON leaf fields as additionaldata.* in the local event preview.
+5. Use New to choose a JSON template and Test log file… to batch-test .json / .jsonl files.
+
+Syslog / Regex + JSON extra processor
+Configure a regex parser to extract the syslog header and JSON body into event.message, then attach a JSON processor in Severity / processors…:
+  extraprocessor.count=1
+  extraprocessor[0].type=json
+  extraprocessor[0].filename=custom/payload.jsonparser.properties
+  extraprocessor[0].field=event.message
+  extraprocessor[0].flexagent=true
+  extraprocessor[0].clearfieldafterparsing=false
+
+In Event preview / tests… and Log workbench, choose the dependency root directory containing the referenced .jsonparser.properties file. The preview respects event-mapping override and field-clearing options, and continues into subsequent CSV map processors and native categorization.
+"""),
+        new("parser-formats", "Delimited, Key-value, XML & Database parsers", """
+In addition to Regex and JSON, the cross-platform workbench supports authoring, token discovery, event preview, and batch testing for all other connector parser families:
+
+Delimited (*.sdkfilereader.properties)
+- Set delimiter (e.g. , | ; or \t), optional quote character (or quote=none), comments.start.with, and trim.tokens.
+- Tokens extract columns by 0-based index (or explicit token[n].location).
+
+Key-value (*.sdkkeyvaluefilereader.properties / *.keyvalueparser.properties)
+- Set key.delimiter (e.g. space, comma, or multi-character &&) and key.value.delimiter (default =).
+- Supports quoted values, keyvalue.casesensitive, concatenatevalues, and additionaldata.enabled=true for unmapped keys.
+
+XML (*.xmlparser.properties / *.sdkxmlfilereader.properties)
+- XPath style: set trigger.node.location to the event element XPath (e.g. / or /Events/Event) and optional namespace[n].prefix / namespace[n].uri declarations. Token locations accept element and attribute XPaths (e.g. System/EventID or System/TimeCreated/@SystemTime).
+- Dotted node path: set unique.element.path, e.g. root.children(request).children(upstream). Token locations walk from each event element with parent, child(name), children(name)[n], attribute(name) or attribute(prefix:name), text, cdata and element, plus filters such as child(Field){child(Name).text="Port"}.child(Value).text, {attribute(status).In."open,closed"}, {text.Matches."regex"} and {attribute(id)=self.attribute(id)} (self is the event element).
+- Writing a node path into the XML event location field saves it as unique.element.path; an XPath saves as trigger.node.location. Discovered fields use the same style as the event location. DTDs and external entities are prohibited for safety.
+
+Database (*.sdkdatabase.properties / *.sdkibdatabase.properties / *.sdktbdatabase.properties)
+- Configure query=SELECT ... and column tokens. Local preview simulates result rows offline using JSON objects/arrays, CSV with a header row, or key=value sample rows (no JDBC connection is executed).
+
+Extra processors (chaining formats)
+- Attach downstream processors in Severity / processors… with type set to regex, delimited, json, keyvalue, standardkeyvalue, xml, map or ntsubparser.
+- Event preview / tests… and Log workbench resolve linked files under the dependency root, apply event-mapping override and field-clearing settings, and continue through maps and native categorization.
+"""),
+        new("java-regex", "Java regex check: java.util.regex versus the .NET preview", """
+The connector runs connector parser regexes with java.util.regex. This application previews them with .NET, which agrees for most patterns but not all. Java regex check… (next to the regex tools) compares the two for the working regex and the events in Message, one per line.
+
+Pattern
+Each finding has a kind:
+- Java error: the connector cannot compile it, e.g. (?'name'...), balancing groups, conditionals, (?#comments), the (n) flag, group names with _ , or lookbehind with * or +.
+- .NET error: only Java accepts it, e.g. \h, \R, \X, \Q...\E, \x{...}, \p{Alpha} or \p{InGreek}, or the (U), (u), (d) flags.
+- Differs: both compile it but match differently, e.g. && class intersection, .NET -[...] subtraction, \v, \p{Is...}.
+- Note: \d \w \s \b are ASCII-only in Java and Unicode in .NET; Java's dot also stops at \r. These become Differs when the samples contain non-ASCII text or carriage returns.
+
+Samples
+Each line is matched as a whole event (Java Matcher.matches()) three ways: .NET as previewed; .NET with the pattern rewritten to Java's defaults (ASCII classes, Java's dot); and java.util.regex itself when a Java runtime is installed. Lines that differ show the groups that differ.
+
+Java runtime
+The check looks for java in JAVA_HOME\bin, then PATH. It writes a small RegexProbe.java to a temporary folder and runs it in source-file mode (Java 11 or later); the folder is deleted afterwards. Nothing leaves the computer. Without Java, the first two comparisons still run.
+
+This is a comparison aid, not connector emulation. Test the parser in the target connector before deployment.
+"""),
+        new("schema-profiles", "Schema profiles and the event field table", """
+Event preview / tests… shows the final event as a table: field, value, the stage that last set it, and a schema check. Search filters the table; every word must match the field, value, stage or check. Type error or warning to list only schema findings. Trace, Diagnostics and JSON have their own tabs.
+
+Schema profile
+Limits differ between connector and destination versions, so values are checked against the profile you choose rather than one universal table. A check reports:
+- Error: a string longer than MaxLength (it would be truncated); a whole number that does not parse or lies outside Min..Max; an invalid IP or MAC address; a timestamp that is not in milliseconds.
+- Warning: a value outside AllowedValues, or an event field the profile does not define (the destination may drop it).
+additionaldata.* fields are not part of the schema and are not checked.
+
+Profiles…
+The built-in profile "connector parser 24.3 (documented)" holds the field types, lengths and ranges from the connector parser guide (pp. 184–189). It is read-only. Copy as new creates a local profile; edit its JSON (Name, Description, Fields with Field, Type, MaxLength, Min, Max, AllowedValues; null means not checked) and Save profile. Name profiles after the version you verified, for example "Target destination 7.x". Profiles are stored in schema-profiles.json under the local application-data directory / ConnectorParserStudio and survive upgrades.
+
+A profile describes limits you have verified; it does not change the connector's schema.
 """)
     ];
 }

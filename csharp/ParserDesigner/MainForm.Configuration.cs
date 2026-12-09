@@ -21,7 +21,7 @@ internal sealed partial class MainForm
             MessageBox.Show(this, ex.Message, "Parser Designer", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
-    private void UpdateTitle() => Text = $"ArcSight Parser Designer — C# — {path ?? "New parser"}{(dirty || regexDirty ? " *" : "")}";
+    private void UpdateTitle() => Text = $"Connector Parser Studio — C# — {path ?? "New parser"}{(dirty || regexDirty ? " *" : "")}";
     private bool CanLeave()
     {
         if (!dirty && !regexDirty)
@@ -40,9 +40,11 @@ internal sealed partial class MainForm
     {
         if (!CanLeave())
             return;
-        using var dialog = new OpenFileDialog { Filter = "FlexConnector (*.properties)|*.properties|All files|*.*" };
+        using var dialog = new OpenFileDialog { Filter = "connector parser (*.properties)|*.properties|All files|*.*" };
         if (dialog.ShowDialog(this) != DialogResult.OK)
             return;
+        if (new FileInfo(dialog.FileName).Length > 8 * 1024 * 1024)
+            throw new IOException("Parser files are limited to 8 MB.");
         var doc = PropertiesDocument.Load(dialog.FileName);
         if (!doc.Values.ContainsKey("regex"))
             throw new FormatException("The file does not contain the main regex property.");
@@ -63,10 +65,11 @@ internal sealed partial class MainForm
         if (regexDirty)
         {
             var choice = MessageBox.Show(this, "Write the current Regex field into the configuration before saving?",
-                "Save regex", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
-            if (choice != DialogResult.OK)
+                "Save regex", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+            if (choice == DialogResult.Cancel)
                 return false;
-            WritePattern();
+            if (choice == DialogResult.Yes)
+                WritePattern();
         }
         var doc = new PropertiesDocument(source.Text);
         if (!doc.Values.ContainsKey("regex"))
@@ -74,7 +77,7 @@ internal sealed partial class MainForm
         string? target = path;
         if (saveAs || target is null)
         {
-            using var dialog = new SaveFileDialog { Filter = "FlexConnector (*.properties)|*.properties", DefaultExt = "properties", FileName = target ?? "parser.sdkrfilereader.properties" };
+            using var dialog = new SaveFileDialog { Filter = "connector parser (*.properties)|*.properties", DefaultExt = "properties", FileName = target ?? "parser.sdkrfilereader.properties" };
             if (dialog.ShowDialog(this) != DialogResult.OK)
                 return false;
             target = dialog.FileName;
@@ -183,6 +186,8 @@ internal sealed partial class MainForm
         using var dialog = new OpenFileDialog { Filter = "Log / text|*.log;*.txt|All files|*.*" };
         if (dialog.ShowDialog(this) != DialogResult.OK)
             return;
+        if (new FileInfo(dialog.FileName).Length > 1024 * 1024)
+            throw new IOException("Message file is too large (maximum 1 MB). Use log file testing.");
         message.Text = File.ReadAllText(dialog.FileName);
     }
 }

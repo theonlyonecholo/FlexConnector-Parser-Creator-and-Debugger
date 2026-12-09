@@ -1,0 +1,18 @@
+{
+  "Version": 1,
+  "Cases": [
+    {
+      "Name": "Windows XML Logon 4624",
+      "Log": "<Events><Event><System><EventID>4624</EventID><TimeCreated SystemTime=\"2026-10-20T12:00:00Z\" /><Computer>dc01.example.local</Computer></System><EventData><TargetUserName>alice</TargetUserName><IpAddress>192.0.2.15</IpAddress><LogonType>10</LogonType></EventData></Event></Events>",
+      "Fields": {
+        "event.name": "Windows XML Event",
+        "event.deviceEventClassId": "4624",
+        "event.deviceHostName": "dc01.example.local",
+        "event.sourceUserName": "alice",
+        "event.sourceAddress": "192.0.2.15",
+        "additionaldata.EventData.LogonType": "10"
+      },
+      "Route": "/Events/Event"
+    }
+  ]
+}

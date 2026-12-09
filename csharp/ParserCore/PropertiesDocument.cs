@@ -3,6 +3,8 @@ using System.Text;
 
 namespace ParserCore;
 
+internal sealed record PropertyBlock(int Offset, int Length, int Line, string Logical, int[]? Positions, bool Comment, bool Continued);
+
 public sealed record PropertyDeclaration(string Key, string Value, int Line);
 
 /// <summary>Java properties syntax; keeps untouched source blocks and comments.</summary>
@@ -32,77 +34,111 @@ public sealed class PropertiesDocument
 
     public PropertiesDocument(string source)
     {
-        int firstNewline = source.IndexOfAny(['\r', '\n']);
-        newline = firstNewline < 0 ? "\r\n" : source[firstNewline] == '\r' && firstNewline + 1 < source.Length && source[firstNewline + 1] == '\n' ? "\r\n" : source[firstNewline].ToString();
-        var lines = new List<string>();
-        for (int start = 0, i = 0; i < source.Length; i++)
+        newline = DetectNewline(source);
+        foreach (var block in ReadBlocks(source))
         {
-            if (source[i] is not ('\r' or '\n'))
-                continue;
-            if (source[i] == '\r' && i + 1 < source.Length && source[i + 1] == '\n')
-                i++;
-            lines.Add(source[start..(i + 1)]);
-            start = i + 1;
-            if (start == source.Length)
-                break;
-        }
-        int consumed = lines.Sum(l => l.Length);
-        if (consumed < source.Length)
-            lines.Add(source[consumed..]);
-        for (int i = 0; i < lines.Count;)
-        {
-            var raw = new StringBuilder();
-            var logical = new StringBuilder();
-            bool first = true;
-            while (i < lines.Count)
+            string raw = source.Substring(block.Offset, block.Length);
+            if (block.Comment || block.Logical.Length == 0)
             {
-                string line = lines[i++];
-                raw.Append(line);
-                string part = line.TrimEnd('\r', '\n').TrimStart(' ', '\t', '\f');
-                if (first && (part.Length == 0 || part[0] is '#' or '!'))
+                entries.Add(new(raw, null, null));
+                continue;
+            }
+            var (keyEnd, valueStart) = SplitProperty(block.Logical);
+            try
+            {
+                string key = Decode(block.Logical[..keyEnd]), value = Decode(block.Logical[valueStart..]);
+                entries.Add(new(raw, key, value));
+                Values[key] = value;
+            }
+            catch (FormatException ex)
+            {
+                throw new FormatException($"Line {block.Line}: {ex.Message} Fix: use four hexadecimal digits after \\u (for example \\u0041). For a literal backslash, write \\\\.", ex);
+            }
+        }
+    }
+
+    // Comment markers are meaningful only at the start of a new logical line.
+    // Use this same scanner for parsing and for syntax coloring unfinished drafts.
+    internal static IEnumerable<PropertyBlock> ReadBlocks(string source, bool trackPositions = false)
+    {
+        int cursor = 0, line = 1;
+        while (cursor < source.Length)
+        {
+            int offset = cursor, firstLine = line;
+            bool comment = false, first = true, continued = false;
+            var logical = new StringBuilder();
+            List<int>? positions = trackPositions ? [] : null;
+            do
+            {
+                int start = cursor;
+                int end = start;
+                while (end < source.Length && source[end] is not ('\r' or '\n'))
+                    end++;
+                cursor = end;
+                if (cursor < source.Length && source[cursor++] == '\r' &&
+                    cursor < source.Length && source[cursor] == '\n')
+                    cursor++;
+                line++;
+                while (start < end && White(source[start]))
+                    start++;
+                if (first && (start == end || (comment = source[start] is '#' or '!')))
                     break;
                 first = false;
-                int slashes = part.Length - part.TrimEnd('\\').Length;
-                bool continued = slashes % 2 != 0;
-                logical.Append(continued ? part[..^1] : part);
+                int tail = end;
+                while (tail > start && source[tail - 1] == '\\')
+                    tail--;
+                continued = (end - tail) % 2 != 0;
+                int stop = continued ? end - 1 : end;
+                logical.Append(source, start, stop - start);
+                if (positions is not null)
+                    for (int i = start; i < stop; i++)
+                        positions.Add(i);
                 if (!continued)
                     break;
-            }
-            if (first)
-            {
-                entries.Add(new(raw.ToString(), null, null));
-                continue;
-            }
-            string s = logical.ToString();
-            int k = 0;
-            bool escaped = false;
-            while (k < s.Length)
-            {
-                if (!escaped && (White(s[k]) || s[k] is '=' or ':'))
-                    break;
-                escaped = s[k] == '\\' && !escaped;
-                k++;
-            }
-            int v = k;
-            while (v < s.Length && White(s[v]))
-                v++;
-            if (v < s.Length && s[v] is '=' or ':')
-                v++;
-            while (v < s.Length && White(s[v]))
-                v++;
-            string key = Decode(s[..k]), value = Decode(s[v..]);
-            entries.Add(new(raw.ToString(), key, value));
-            Values[key] = value;
+            } while (cursor < source.Length);
+            yield return new(offset, cursor - offset, firstLine, logical.ToString(), positions?.ToArray(), comment, continued);
         }
+    }
+
+    internal static (int KeyEnd, int ValueStart) SplitProperty(string s)
+    {
+        int k = 0;
+        bool escaped = false;
+        while (k < s.Length)
+        {
+            if (!escaped && (White(s[k]) || s[k] is '=' or ':'))
+                break;
+            escaped = s[k] == '\\' && !escaped;
+            k++;
+        }
+        int v = k;
+        while (v < s.Length && White(s[v]))
+            v++;
+        if (v < s.Length && s[v] is '=' or ':')
+            v++;
+        while (v < s.Length && White(s[v]))
+            v++;
+        return (k, v);
+    }
+
+    private static string DetectNewline(string source)
+    {
+        int firstNewline = source.IndexOfAny(['\r', '\n']);
+        return firstNewline < 0 ? "\r\n"
+            : source[firstNewline] == '\r' && firstNewline + 1 < source.Length && source[firstNewline + 1] == '\n'
+                ? "\r\n"
+                : source[firstNewline].ToString();
     }
 
     private static bool White(char c) => c is ' ' or '\t' or '\f';
     /// <summary>Decodes Java properties escapes, including four-digit Unicode escapes.</summary>
-    public static string Decode(string s)
+    public static string Decode(string s) => Decode(s, null);
+    internal static string Decode(string s, List<int>? boundaries)
     {
         var b = new StringBuilder();
         for (int i = 0; i < s.Length; i++)
         {
+            boundaries?.Add(i);
             char c = s[i];
             if (c != '\\')
             {
@@ -130,6 +166,7 @@ public sealed class PropertiesDocument
                     _ => c
                 });
         }
+        boundaries?.Add(s.Length);
         return b.ToString();
     }
 
@@ -188,11 +225,12 @@ public sealed class PropertiesDocument
     {
         if (index > 0)
         {
-            string boundary = Boundary(entries[index - 1].Raw).Replace("\r\n", newline, StringComparison.Ordinal);
+            var previous = entries[index - 1];
+            string boundary = Boundary(previous.Raw, previous.Key is not null).Replace("\r\n", newline, StringComparison.Ordinal);
             if (boundary.Length > 0)
-                entries[index - 1] = entries[index - 1] with
+                entries[index - 1] = previous with
                 {
-                    Raw = entries[index - 1].Raw + boundary
+                    Raw = previous.Raw + boundary
                 };
         }
         entries.Insert(index, entry);
@@ -255,7 +293,7 @@ public sealed class PropertiesDocument
                 : trailingIndex ?? (previous is not null ? entries.FindLastIndex(e => e.Key == previous) + 1 : entries.Count);
             Insert(index, entry with
             {
-                Raw = entry.Raw + Boundary(entry.Raw).Replace("\r\n", newline, StringComparison.Ordinal)
+                Raw = entry.Raw + Boundary(entry.Raw, isProperty: false).Replace("\r\n", newline, StringComparison.Ordinal)
             });
             if (next is null)
                 trailingIndex = index + 1;
@@ -264,29 +302,47 @@ public sealed class PropertiesDocument
 
     // Add only the required line boundary. An unfinished continuation requires
     // one extra empty physical line, otherwise it would consume the next key.
-    private static string Boundary(string source)
+    private static string Boundary(string source, bool? isProperty = null)
     {
         if (source.Length == 0)
             return "";
-        bool newline = source[^1] is '\r' or '\n';
+        bool hasNewline = source[^1] is '\r' or '\n';
         string last = source;
         if (last.EndsWith("\r\n", StringComparison.Ordinal))
             last = last[..^2];
-        else if (newline)
+        else if (hasNewline)
             last = last[..^1];
         int start = Math.Max(last.LastIndexOf('\n'), last.LastIndexOf('\r')) + 1;
         last = last[start..];
         int slashes = last.Length - last.TrimEnd('\\').Length;
         string trimmed = last.TrimStart(' ', '\t', '\f');
-        bool continuation = slashes % 2 == 1 && !(trimmed.StartsWith('#') || trimmed.StartsWith('!'));
-        return (newline ? "" : "\r\n") + (continuation ? "\r\n" : "");
+        bool isComment = isProperty.HasValue
+            ? !isProperty.Value
+            : start == 0 && (trimmed.StartsWith('#') || trimmed.StartsWith('!'));
+        bool continuation = slashes % 2 == 1 && !isComment;
+        return (hasNewline ? "" : "\r\n") + (continuation ? "\r\n" : "");
     }
-    public static string JoinSources(string source, string addition) => addition.Length == 0 ? source : source + Boundary(source) + addition;
+    public static string JoinSources(string source, string addition)
+    {
+        if (addition.Length == 0)
+            return source;
+        string eol = DetectNewline(source);
+        bool? lastIsProperty = null;
+        if (source.Length > 0)
+        {
+            var doc = new PropertiesDocument(source);
+            if (doc.entries.Count > 0)
+                lastIsProperty = doc.entries[^1].Key is not null;
+        }
+        return source + Boundary(source, lastIsProperty).Replace("\r\n", eol, StringComparison.Ordinal) + addition;
+    }
 
-    public static PropertiesDocument Load(string path)
+    public static PropertiesDocument Load(string path) => new(ReadSource(path));
+
+    public static string ReadSource(string path)
     {
         using var reader = new StreamReader(path, Encoding.Latin1, detectEncodingFromByteOrderMarks: true);
-        return new(reader.ReadToEnd());
+        return reader.ReadToEnd();
     }
 
     /// <summary>Writes ASCII with Unicode escapes through a temporary file in the destination directory.</summary>
@@ -300,12 +356,15 @@ public sealed class PropertiesDocument
             if (e.Raw.All(c => c <= 127))
                 b.Append(e.Raw);
             else if (e.Key is not null)
-                b.Append(Escape(e.Key)).Append('=').Append(Escape(e.Value!)).Append("\r\n");
+                b.Append(Escape(e.Key)).Append('=').Append(Escape(e.Value!)).Append(newline);
             else
                 foreach (char c in e.Raw)
                     b.Append(c <= 127 ? c.ToString() : "\\u" + ((int)c).ToString("X4", CultureInfo.InvariantCulture));
         }
         string full = Path.GetFullPath(path);
+        string? directory = Path.GetDirectoryName(full);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
         string temp = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {

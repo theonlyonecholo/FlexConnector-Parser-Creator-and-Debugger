@@ -12,10 +12,11 @@ internal sealed class RegexPresetsDialog : Window
     private List<RegexPreset> presets;
     private readonly ListBox list = new();
     private readonly TextBox name = Ui.Input(), notes = Ui.Input();
-    private readonly TextEditor pattern = Ui.Editor();
+    private readonly TextEditor pattern = Ui.RegexEditor();
     private readonly TextBlock status = Ui.Label("Select a preset, or create one.");
     private readonly string original;
     private readonly int start, length;
+    private bool closed;
 
     internal RegexPresetsDialog(RegexPresetStore store, string original, int start, int length)
     {
@@ -25,7 +26,7 @@ internal sealed class RegexPresetsDialog : Window
         this.length = length;
         presets = store.Load();
         Ui.Setup(this, "Regex preset library", 1000, 740);
-        var selection = Ui.Editor(length > 0 ? original.Substring(start, length) : "(No text selected)", readOnly: true);
+        var selection = length > 0 ? Ui.RegexEditor(original.Substring(start, length), readOnly: true) : Ui.Editor("(No text selected)", readOnly: true);
         selection.Height = 70;
         Ui.Tip(pattern, "Decoded regex. Use noncapturing groups (?:...) unless new numbered tokens are intended.");
         Ui.Tip(notes, "Describe supported formats and limitations for this preset.");
@@ -42,7 +43,8 @@ internal sealed class RegexPresetsDialog : Window
                 Ui.Stack(status, Ui.Label("Local library: " + store.Path)),
                 Ui.Bar(Ui.Button("Save preset", () => Run(Save)),
                     Ui.AsyncButton("Check and replace selection", ApplyAsync),
-                    Ui.Button("Close", () => Close())))
+                    Ui.Button("Close", () => Close()),
+                    Ui.Help(this, "presets")))
         };
         list.SelectionChanged += (_, _) =>
         {
@@ -53,6 +55,8 @@ internal sealed class RegexPresetsDialog : Window
             Ui.Reset(pattern, item.Pattern);
             status.Text = "Saved preset selected. Editing requires Save preset.";
         };
+        Closed += (_, _) => closed = true;
+        Ui.HelpKey(this, "presets");
         Refresh(presets.FirstOrDefault()?.Id);
     }
     private void Run(Action action)
@@ -85,7 +89,7 @@ internal sealed class RegexPresetsDialog : Window
         store.Save(updated);
         presets = updated;
         Refresh(id);
-        status.Text = "Saved locally. Available in both regex editors after restart.";
+        status.Text = "Saved locally. Available immediately in both regex editors.";
     }
     private void Delete()
     {
@@ -107,9 +111,14 @@ internal sealed class RegexPresetsDialog : Window
                 throw new FormatException("Save the preset before applying it.");
             status.Text = "Checking selection…";
             string replacement = await Task.Run(() => RegexPresetEditing.Replacement(original, start, length, item.Pattern));
-            Close(replacement);
+            if (!closed)
+                Close(replacement);
         }
-        catch (Exception ex) { status.Text = "Cannot replace selection: " + ex.Message; }
+        catch (Exception ex)
+        {
+            if (!closed)
+                status.Text = "Cannot replace selection: " + ex.Message;
+        }
     }
 }
 
@@ -119,8 +128,7 @@ internal static class RegexEditorActions
     {
         string original = editor.Text;
         int start = editor.SelectionStart, length = editor.SelectionLength;
-        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ArcSightParserDesigner");
-        var dialog = new RegexPresetsDialog(new RegexPresetStore(Path.Combine(folder, "regex-presets.json")), original, start, length);
+        var dialog = new RegexPresetsDialog(new RegexPresetStore(Ui.LocalDataPath("regex-presets.json")), original, start, length);
         string? replacement = await dialog.ShowDialog<string?>(owner);
         if (replacement is null)
             return;

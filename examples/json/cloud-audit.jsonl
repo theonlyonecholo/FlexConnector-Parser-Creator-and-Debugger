@@ -1,0 +1,2 @@
+{"timestamp":"2026-10-20T12:00:00Z","action":"login","actor":{"user":"alice","role":"admin"},"network":{"srcIp":"192.0.2.10","dstPort":443},"outcome":"success","tenant":"prod"}
+{"timestamp":"2026-10-20T12:01:00Z","action":"delete","actor":{"user":"bob","role":"viewer"},"network":{"srcIp":"198.51.100.7","dstPort":8443},"outcome":"denied","tenant":"prod"}

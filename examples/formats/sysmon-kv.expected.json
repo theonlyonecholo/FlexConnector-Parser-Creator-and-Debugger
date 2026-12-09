@@ -1,0 +1,18 @@
+{
+  "Version": 1,
+  "Cases": [
+    {
+      "Name": "Sysmon network connection KV",
+      "Log": "EventID=3&&Computer=ws-01.example.local&&User=CORP\\alice&&Image=\"C:\\Program Files\\App\\client.exe\"&&SourceIp=192.0.2.42&&RuleName=OutboundHTTPS",
+      "Fields": {
+        "event.name": "Sysmon KeyValue",
+        "event.deviceEventClassId": "3",
+        "event.deviceHostName": "ws-01.example.local",
+        "event.sourceUserName": "CORP\\alice",
+        "event.sourceProcessName": "C:\\Program Files\\App\\client.exe",
+        "event.sourceAddress": "192.0.2.42",
+        "additionaldata.RuleName": "OutboundHTTPS"
+      }
+    }
+  ]
+}

@@ -15,7 +15,7 @@ a short snippet. Existing mapping rows retain their own snippet previews.
    to delete it. Search matches IDs and category text.
 4. **Manage dictionary** lets you add, edit and delete shared vocabulary entries.
    Save the dictionary explicitly. It persists in the application's local-data
-   directory as `ArcSightParserDesigner/categories.json`, independently of CSVs.
+   directory as `ConnectorParserStudio/categories.json`, independently of CSVs.
    Changing the dictionary does not rewrite existing map rows.
 5. **Save map and apply** writes UTF-8 CSV and returns parser changes to the main
    editor. Save the parser there as well. **Open CSV** reopens a compatible map.
@@ -33,8 +33,8 @@ The editor uses `event.deviceEventClassId` as its getter and six setters:
 
 Starter values are illustrative, not an exhaustive vendor taxonomy. Custom paths
 are editable strings; the application cannot confirm they exist in your target
-ArcSight content/AUP. The UI enforces a local 1,023-character path limit, a leading
-slash and no control characters. This is not validation against an ESM schema.
+connector content/AUP. The UI enforces a local 1,023-character path limit, a leading
+slash and no control characters. This is not validation against an downstream event schema.
 
 ## Two deployment modes
 
@@ -55,7 +55,7 @@ Native categorization skips events with existing category values. A missing
 vendor/product or referenced file makes the local preview incomplete.
 
 The `categorizer/` directory is an **application preview convention**, not an
-ArcSight parser property. Exported native CSVs must be deployed under the
+connector parser property. Exported native CSVs must be deployed under the
 connector's categorizer directory. The CE 24.3 guide, distributed on the 25.1
 documentation site, specifies `user/agent/aup/acp/categorizer/current/`.
 The older 8.4 HTML appendix gives `user/agent/acp/categorizer/current/`.
@@ -90,7 +90,7 @@ columns. It rejects other layouts rather than discarding them. The existing
 extra-processor preview supports more general exact getter/setter CSVs, but not
 regex/range/expression headers. Duplicate IDs are rejected case-insensitively.
 Editor limits: 9,999 data rows, 4 MB CSV. No remote schema lookup or telemetry.
-The local evaluator remains a supported subset, not a SmartConnector runtime.
+The local evaluator remains a supported subset, not a connector runtime.
 Unimplemented operations and earlier processing failures remain explicit.
 
 See the runnable `examples/categorization/` sample and

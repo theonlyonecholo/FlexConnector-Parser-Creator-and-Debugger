@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -8,7 +9,7 @@ public sealed record ParserProposal(string Source, string Report, IReadOnlyList<
 /// <summary>Offline, bounded structural inference. Suggestions are drafts, never vendor-certified parsers.</summary>
 public static class ParserSuggester
 {
-    private static readonly Regex Words = new("(?:[^\\s\"']+|\"[^\"\"]*\"|'[^']*')+", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+    private static readonly Regex Words = new("(?:[^\\s\"']+|\"[^\"]*\"|'[^']*')+", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
     private static readonly Dictionary<string, string> Mappings = new(StringComparer.OrdinalIgnoreCase)
     {
         ["src"] = "sourceAddress",
@@ -45,7 +46,9 @@ public static class ParserSuggester
     private static string Signature(string[] words) => string.Join("\u001f", words.Select((w, index) =>
     {
         var (key, value) = Split(w);
-        return key.Length > 0 ? key + "=" + (value.StartsWith('"') ? "quoted" : value.StartsWith('\'') ? "single" : "value")
+        return key.Length > 0
+            ? key + "=" + (value.Length >= 2 && value[0] == '"' && value[^1] == '"' ? "quoted"
+                : value.Length >= 2 && value[0] == '\'' && value[^1] == '\'' ? "single" : "value")
             : index == 0 && Regex.IsMatch(w, "^[A-Za-z_]+$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100)) ? w : "#";
     }));
     public static ParserProposal Generate(string input, CancellationToken cancellation = default)
@@ -54,15 +57,31 @@ public static class ParserSuggester
         var timer = System.Diagnostics.Stopwatch.StartNew();
         if (input.Length > 250_000)
             throw new FormatException("Paste at most 250,000 characters.");
-        string[] lines = input.Replace("\r\n", "\n").Split('\n').Where(l => !string.IsNullOrWhiteSpace(l)).ToArray();
+        string[] lines = input.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n').Where(l => !string.IsNullOrWhiteSpace(l)).ToArray();
         if (lines.Length is < 2 or > 200)
             throw new FormatException("Supply 2–200 nonempty sample lines, one event per line.");
         if (lines.Any(l => l.Length > 8000))
             throw new FormatException("Each sample must have at most 8,000 characters.");
-        var rows = lines.Select(l => Words.Matches(l).Select(m => m.Value).ToArray()).ToArray();
+        string[][] rows;
+        try
+        {
+            rows = lines.Select(l => Words.Matches(l).Select(m => m.Value).ToArray()).ToArray();
+        }
+        catch (RegexMatchTimeoutException ex)
+        {
+            throw new FormatException("Sample tokenization timed out.", ex);
+        }
         if (rows.Any(r => r.Length > 100))
             throw new FormatException("At most 100 whitespace-separated fields per sample are supported.");
-        var clusters = rows.GroupBy(Signature).ToArray();
+        IGrouping<string, string[]>[] clusters;
+        try
+        {
+            clusters = rows.GroupBy(Signature).ToArray();
+        }
+        catch (RegexMatchTimeoutException ex)
+        {
+            throw new FormatException("Sample classification timed out.", ex);
+        }
         if (clusters.Length > 30)
             throw new FormatException("More than 30 structures detected. Supply a more focused set of similar events.");
         var notes = new List<string>();
@@ -82,7 +101,7 @@ public static class ParserSuggester
             doc.Set("event.message", "RawMessage");
             doc.Set("submessage.token", "RawMessage");
             doc.Set("submessage.count", "1");
-            doc.Set("submessage[0].pattern.count", shapes.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            doc.Set("submessage[0].pattern.count", shapes.Length.ToString(CultureInfo.InvariantCulture));
             for (int i = 0; i < shapes.Length; i++)
             {
                 string prefix = $"submessage[0].pattern[{i}].";
@@ -93,7 +112,6 @@ public static class ParserSuggester
             }
             notes.Add("Different structures use ordered alternative patterns in one default submessage. No reliable message-ID routing was assumed.");
         }
-        var evaluator = new ParserEvaluator(doc.Source);
         if (shapes.Any(s => s.Parts.Any(p => p.Field == "event.deviceSeverity")))
         {
             var severity = new Dictionary<string, List<string>>();
@@ -121,6 +139,7 @@ public static class ParserSuggester
             if (severity.Count > 0)
                 notes.Add("Textual severity labels were mapped by convention. Confirm the meaning with the device documentation; unknown and numeric levels are not inferred.");
         }
+        var evaluator = new ParserEvaluator(doc.Source);
         var results = lines.Select(l =>
         {
             cancellation.ThrowIfCancellationRequested();
@@ -169,14 +188,16 @@ public static class ParserSuggester
             }
             string type = field.Length > 0 && EventMapping.Fields.TryGetValue(field, out var expected) ? expected : "String";
             // Avoid claiming numeric/IP conversion when samples do not support it.
-            bool numeric = raw.All(v => int.TryParse(v, out _));
-            bool ip = raw.All(v => System.Net.IPAddress.TryParse(v, out var address) && address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork);
+            bool numeric = raw.All(v => int.TryParse(v, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _));
+            bool hasPlus = numeric && raw.Any(v => v.StartsWith('+'));
+            bool ip = raw.All(v => v.Count(c => c == '.') == 3 && System.Net.IPAddress.TryParse(v, out var address) &&
+                address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork);
             if ((type == "IPAddress" && !ip) || (type == "Integer" && !numeric))
             {
                 field = ++custom <= 6 ? "event.deviceCustomString" + custom : "";
                 type = "String";
             }
-            string atom = quoted ? "[^\"]*" : single ? "[^']*" : numeric ? @"-?\d+" : @"\S+";
+            string atom = quoted ? "[^\"]*" : single ? "[^']*" : numeric ? (hasPlus ? @"[+-]?\d+" : @"-?\d+") : raw.Any(v => v.Length == 0) ? @"\S*" : @"\S+";
             if (quoted)
                 pattern.Append('"');
             if (single)

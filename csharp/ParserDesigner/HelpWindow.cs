@@ -5,10 +5,10 @@ internal sealed class HelpWindow : Form
 {
     private readonly TextBox search = new() { Dock = DockStyle.Top, PlaceholderText = "Search help titles and content…" };
     private readonly ListBox topics = new() { Dock = DockStyle.Fill, DisplayMember = "Title", IntegralHeight = false, HorizontalScrollbar = true };
-    private readonly RichTextBox content = new() { Dock = DockStyle.Fill, ReadOnly = true, DetectUrls = false, Font = new Font("Segoe UI", 11) };
+    private readonly RichTextBox content = new() { Dock = DockStyle.Fill, ReadOnly = true, DetectUrls = false, Font = Theme.HelpBodyFont };
     public HelpWindow(string initial = "start")
     {
-        Text = "Help — ArcSight Parser Designer";
+        Text = "Help — Connector Parser Studio";
         Size = new Size(1120, 800);
         MinimumSize = new Size(850, 600);
         StartPosition = FormStartPosition.CenterParent;
@@ -26,7 +26,7 @@ internal sealed class HelpWindow : Form
             content.SelectAll();
             content.SelectionFont = content.Font;
             content.Select(0, topic.Title.Length);
-            content.SelectionFont = new Font("Segoe UI", 16, FontStyle.Bold);
+            content.SelectionFont = Theme.HelpTitleFont;
             content.Select(0, 0);
             content.ScrollToCaret();
         };

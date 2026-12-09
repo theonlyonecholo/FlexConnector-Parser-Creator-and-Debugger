@@ -31,7 +31,7 @@ restores the list. Apply still exports every definition, not just visible ones.
 ## Choosing event fields
 
 In **Fields / types**, place the caret in the comma-separated `fields` editor
-and click **Choose ArcSight field…**.
+and click **Choose event field…**.
 
 The searchable picker uses the same documented field catalog and local custom
 definitions as event mapping. Select a field to inspect its type, length,
@@ -56,7 +56,7 @@ Text, matching behavior and copied values remain unchanged.
 ## Documentation checked
 
 The user-supplied `flexconn_devguide_2023.pdf` identifies itself as
-**ArcSight FlexConnectors 8.4.3, October 2023**. Printed pages 156–158 describe
+**connectors 8.4.3, October 2023**. Printed pages 156–158 describe
 the ID/body token distinction, ordered patterns and positional event fields,
 including explicit types/formats. The PDF is not bundled in this repository.
 The existing field catalog keeps its later CE 24.3 metadata.

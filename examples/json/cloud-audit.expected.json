@@ -1,0 +1,29 @@
+{
+  "Version": 1,
+  "Cases": [
+    {
+      "Name": "Allowed cloud login",
+      "Log": "{\"timestamp\":\"2026-10-20T12:00:00Z\",\"action\":\"login\",\"actor\":{\"user\":\"alice\",\"role\":\"admin\"},\"network\":{\"srcIp\":\"192.0.2.10\",\"dstPort\":443},\"outcome\":\"success\",\"tenant\":\"prod\"}",
+      "Fields": {
+        "event.name": "Cloud login",
+        "event.sourceUserName": "alice",
+        "event.sourceAddress": "192.0.2.10",
+        "event.destinationPort": "443",
+        "event.message": "Allowed for alice",
+        "additionaldata.tenant": "prod"
+      },
+      "Route": "/"
+    },
+    {
+      "Name": "Denied cloud delete",
+      "Log": "{\"timestamp\":\"2026-10-20T12:01:00Z\",\"action\":\"delete\",\"actor\":{\"user\":\"bob\",\"role\":\"viewer\"},\"network\":{\"srcIp\":\"198.51.100.7\",\"dstPort\":8443},\"outcome\":\"denied\",\"tenant\":\"prod\"}",
+      "Fields": {
+        "event.name": "Cloud delete",
+        "event.sourceUserName": "bob",
+        "event.destinationPort": "8443",
+        "event.message": "Denied for bob"
+      },
+      "Route": "/"
+    }
+  ]
+}

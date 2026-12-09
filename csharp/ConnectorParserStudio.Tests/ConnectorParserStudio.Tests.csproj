@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Exposes the regression suites to `dotnet test` and IDE test explorers.
+       The suites themselves live in ParserCore.Tests and ParserDesigner.CrossPlatform.Tests,
+       which remain runnable as plain console programs (scripts/verify-cross-platform.ps1). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../ParserCore.Tests/ParserCore.Tests.csproj" />
+    <!-- Built first so the UI regression program exists; launched as a separate process. -->
+    <ProjectReference Include="../ParserDesigner.CrossPlatform.Tests/ParserDesigner.CrossPlatform.Tests.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="../../examples/*" Link="examples/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../examples/json/*" Link="examples/json/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../examples/formats/*" Link="examples/formats/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

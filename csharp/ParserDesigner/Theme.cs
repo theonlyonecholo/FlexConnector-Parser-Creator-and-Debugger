@@ -5,12 +5,21 @@ internal static class Theme
     public static readonly Color Background = Color.FromArgb(241, 245, 249);
     public static readonly Color Ink = Color.FromArgb(30, 41, 59);
     public static readonly Color Accent = Color.FromArgb(37, 99, 235);
+    public static readonly Font UiFont = new("Segoe UI", 10);
+    public static readonly Font GridHeaderFont = new("Segoe UI Semibold", 9);
+    public static readonly Font HeaderFont = new("Segoe UI", 13);
+    public static readonly Font SubheadingFont = new("Segoe UI Semibold", 11);
+    public static readonly Font HelpBodyFont = new("Segoe UI", 11);
+    public static readonly Font HelpTitleFont = new("Segoe UI", 16, FontStyle.Bold);
+    public static readonly Font MonoFont = new("Consolas", 10);
+    public static readonly Font MonoLargeFont = new("Consolas", 11);
+
     public static void Apply(Control root)
     {
         root.BackColor = Background;
         root.ForeColor = Ink;
         if (root is Form)
-            root.Font = new Font("Segoe UI", 10);
+            root.Font = UiFont;
         foreach (Control c in root.Controls)
             Apply(c);
         switch (root)
@@ -39,7 +48,7 @@ internal static class Theme
                 grid.EnableHeadersVisualStyles = false;
                 grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(226, 232, 240);
                 grid.ColumnHeadersDefaultCellStyle.ForeColor = Ink;
-                grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI Semibold", 9);
+                grid.ColumnHeadersDefaultCellStyle.Font = GridHeaderFont;
                 grid.ColumnHeadersHeight = 36;
                 grid.DefaultCellStyle.BackColor = Color.White;
                 grid.DefaultCellStyle.ForeColor = Ink;
@@ -59,7 +68,7 @@ internal static class Theme
         Height = 76,
         BackColor = Color.FromArgb(15, 23, 42),
         ForeColor = Color.White,
-        Font = new Font("Segoe UI", 13),
+        Font = HeaderFont,
         Padding = new Padding(20, 12, 10, 8)
     };
 }

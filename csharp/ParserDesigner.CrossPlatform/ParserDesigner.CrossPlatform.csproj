@@ -1,13 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <AssemblyName>ArcSight.ParserDesigner.CrossPlatform</AssemblyName>
-    <Version>2.8.0</Version>
+    <AssemblyName>ConnectorParserStudio.CrossPlatform</AssemblyName>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <ApplicationIcon>Assets/app-icon.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets/app-icon.png" />
+    <!-- Open-licensed (SIL OFL 1.1) Windows-look fonts used on Linux/macOS; see Assets/Fonts/*-OFL.txt. -->
+    <AvaloniaResource Include="Assets/Fonts/*.ttf" />
     <ProjectReference Include="../ParserCore/ParserCore.csproj" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.4" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.4" />

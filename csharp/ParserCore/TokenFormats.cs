@@ -15,11 +15,11 @@ public static class TokenFormats
     public static bool IsDateTime(string type) => type is "Date" or "Time" or "TimeStamp";
     public static string Help(string type) => type switch
     {
-        "Date" or "Time" or "TimeStamp" => "ArcSight (Java) date/time format: MM = month, mm = minutes, SSS = milliseconds. Enclose literal text in single quotes; double a single quote to escape it. Templates are editable; supply a missing syslog year through mapping.",
+        "Date" or "Time" or "TimeStamp" => "connector (Java) date/time format: MM = month, mm = minutes, SSS = milliseconds. Enclose literal text in single quotes; double a single quote to escape it. Templates are editable; supply a missing syslog year through mapping.",
         "RegexToken" => "Substitution expression s/{exp}/{subst}/. Guide example: s/From: (.*)/$1/ extracts the name from From: rajiv. Edit the expression and replacement directly in the Format field.",
         "IPAddress" => "No format. IPv4; IPv6 only when the parser uses ipv6.aware=true.",
         "IPv6Address" => "No format. The guide specifies 16 bytes represented as 32 hexadecimal characters.",
-        "Double" => "Decimal number; documented for ESM domain field sets (p. 204). The guide does not specify token.format.",
+        "Double" => "Decimal number; documented for event domain field sets (p. 204). The guide does not specify token.format.",
         _ => "The guide does not specify a format for this type. Leave it empty unless your custom configuration requires one."
     };
     public static IReadOnlyList<(string Symbol, string Meaning)> Symbols

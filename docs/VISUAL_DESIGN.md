@@ -3,7 +3,7 @@
 ## Implemented in 2.7.1
 
 The application mark combines brackets with three log lines on a navy tile.
-It is an original project graphic, not an ArcSight or OpenText logo.
+It is an original project graphic, not an official connector logo.
 
 Native windows use the bundled PNG and the Windows executable includes a
 multi-resolution ICO (16–256 pixels). Desktop environments control whether
@@ -42,23 +42,34 @@ Regeneration: `python scripts/generate-app-icon.py` with Pillow installed.
 Runtime builds use the committed assets and do not require Python or Pillow.
 Action vector paths live in `Icons.cs`.
 
+## Implemented in 2.8.6
+
+- **Grouped main actions.** File, Parser and Testing captions with thin separators
+  in one wrapping toolbar. A caption stays with its first command, so the toolbar
+  keeps the same number of rows at the 880 × 700 minimum window size.
+- **Structured event preview.** A searchable field table (field, value, set by,
+  schema check) with Trace, Diagnostics and JSON tabs.
+- **Theme and density.** Light, Dark or System theme and Comfortable or Compact
+  density, chosen in the header and saved per user (`appearance.properties`).
+  Colors are theme resources in `Appearance.cs` (window, editors, cards, header,
+  icons, status and check text); controls bind to them, so switching is live.
+  Capture highlight colors are the same in both themes, with dark text.
+  Comfortable keeps the original 34 px controls; Compact uses 27 px controls and
+  tighter list rows and tabs.
+- **Quieter submessage sidebar.** Smaller commands; each definition shows its
+  pattern count and each pattern a muted regex preview; definitions collapse
+  (double-click, Left/Right, Collapse all / Expand all). Usage guidance moved to
+  the tooltip and Help.
+
 ## Suggested next changes — not implemented
 
-1. **Group the main actions.** Use File, Parser and Testing groups. Keep Test/Debug
-   prominent and put infrequent actions in an overflow menu at small widths.
-2. **Resizable editor panes.** Let users adjust the message, regex and configuration
+1. **Resizable editor panes.** Let users adjust the message, regex and configuration
    areas; remember sizes and restore a useful default.
-3. **Structured event preview.** Present fields as a searchable table with
-   value, type and processing stage, plus expandable before/after history.
-   Retain JSON as an export/detail view.
-4. **Clear status badges.** Combine color with words and symbols for Match,
+2. **Before/after history in the event preview.** Expand a field row to show
+   every stage that changed it.
+3. **Clear status badges.** Combine color with words and symbols for Match,
    Partial, Error and Incomplete. A legend should explain that partial highlighting
    is an estimate, not proof of the first failing character.
-5. **Comfortable/compact density and dark theme.** Use shared theme resources
-   for editor backgrounds, controls, icons and capture colors. Check contrast
-   and focus indicators across the whole application before exposing a toggle.
-6. **A quieter submessage sidebar.** Group patterns below collapsible definitions,
-   show counts and route badges, and move the long usage guidance into Help.
-
-Recommended order: action grouping and resizable panes first, then structured
-event preview. These improve everyday editing before adding another theme.
+4. **Route badges in the submessage sidebar.** Mark the definition and pattern that
+   won the last test.
+5. **Overflow menu at small widths** for infrequent commands.

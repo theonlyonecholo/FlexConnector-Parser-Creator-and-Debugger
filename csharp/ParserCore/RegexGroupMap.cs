@@ -7,19 +7,20 @@ public sealed record RegexGroupRegion(int Start, int End, int Number, string Nam
 /// <summary>Source positions of capturing groups, using the engine's actual named-group numbering.</summary>
 public static class RegexGroupMap
 {
-    public static IReadOnlyList<RegexGroupRegion> Build(string pattern)
+    public static IReadOnlyList<RegexGroupRegion> Build(string pattern, RegexOptions options = RegexOptions.None)
     {
         if (pattern.Length > RegexDebugger.MaxPatternLength)
             return [];
         Regex regex;
         try
         {
-            regex = new Regex(pattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
+            regex = new Regex(pattern, options | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
         }
         catch (ArgumentException) { return []; }
         var regions = new List<RegexGroupRegion>();
         var stack = new Stack<(int Start, string? Name, int Number, bool X, bool N)>();
-        bool x = false, n = false;
+        bool x = options.HasFlag(RegexOptions.IgnorePatternWhitespace);
+        bool n = options.HasFlag(RegexOptions.ExplicitCapture);
         int next = 1;
         for (int i = 0; i < pattern.Length; i++)
         {

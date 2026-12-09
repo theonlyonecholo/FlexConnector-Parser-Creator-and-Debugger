@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wafReport appliance="edge-gw-01" xmlns:waf="http://example.invalid/waf">
+  <request id="r-1001" action="blocked" received="2026-01-01T00:00:00Z">
+    <client>198.51.100.7</client>
+    <method>GET</method>
+    <match rule="WAF-1301" title="Script tag in query string" severity="high" waf:rev="R7">
+      <payload><![CDATA[q=<script>alert(1)</script>]]></payload>
+    </match>
+    <tags>
+      <tag><key>route</key><value>/search</value></tag>
+      <tag><key>tenant</key><value>shop-eu</value></tag>
+    </tags>
+    <upstream>
+      <host waf:zone="dmz">192.0.2.10</host>
+      <port>443</port>
+      <port>8443</port>
+    </upstream>
+    <upstream>
+      <host waf:zone="core">192.0.2.11</host>
+      <port>8080</port>
+    </upstream>
+  </request>
+</wafReport>

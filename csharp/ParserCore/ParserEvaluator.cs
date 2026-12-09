@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace ParserCore;
@@ -16,7 +17,7 @@ public sealed record ParserResult(ParseState State, bool MainMatched, string Mes
     public bool Success => State == ParseState.Matched;
 }
 
-/// <summary>Immutable parser snapshot; regex and submessage preview, not an ArcSight operations engine.</summary>
+/// <summary>Immutable parser snapshot; regex and submessage preview, not an connector operations engine.</summary>
 public sealed class ParserEvaluator
 {
     private sealed record SubPattern(int Index, Regex Regex, string[] Fields);
@@ -41,20 +42,25 @@ public sealed class ParserEvaluator
         main = Compile(document.Get("regex"), "regex", timeoutMs);
         int count = Count(document, "token.count", 5000);
         tokens = Enumerable.Range(0, count).Select(i => document.Get($"token[{i}].name")).ToArray();
-        if (tokens.Any(string.IsNullOrEmpty) || tokens.Distinct(StringComparer.Ordinal).Count() != count)
+        if (tokens.Any(string.IsNullOrEmpty))
             throw new FormatException("Token names must be nonempty and unique.");
-        if (main.GetGroupNumbers().Length - 1 != count)
-            throw new FormatException("token.count does not match the number of groups in the main regex.");
+        if (StructuredParserHelpers.DescribeDuplicateTokens(tokens.Select((name, idx) => (idx, name))) is string dupError)
+            throw new FormatException(dupError);
+        int[] groups = main.GetGroupNumbers().Where(n => n > 0).ToArray();
+        if (groups.Length != count)
+            throw new FormatException("token.count does not match the number of groups in the main regex. Fix: rebuild the token declarations in Tokens or make structural groups noncapturing.");
+        if (!groups.SequenceEqual(Enumerable.Range(1, count)))
+            throw new FormatException("Explicitly numbered groups in the main regex must be consecutive: 1,2,... without gaps.");
         int subCount = document.Values.ContainsKey("submessage.count") ? Count(document, "submessage.count", 1000) : 0;
         if (subCount == 0)
             return;
         bodyToken = Array.IndexOf(tokens, document.Get("submessage.token"));
         if (bodyToken < 0)
-            throw new FormatException("submessage.token does not reference a declared token.");
+            throw new FormatException("submessage.token does not reference a declared token. Fix: select the declared token containing the body in Submessages.");
         string idName = document.Get("submessage.messageid.token");
         idToken = Array.IndexOf(tokens, idName);
         if (idName.Length > 0 && idToken < 0)
-            throw new FormatException("submessage.messageid.token does not reference a declared token.");
+            throw new FormatException("submessage.messageid.token does not reference a declared token. Fix: choose a declared token in Submessages.");
         int total = 0;
         for (int s = 0; s < subCount; s++)
         {
@@ -79,19 +85,20 @@ public sealed class ParserEvaluator
 
     private static int Count(PropertiesDocument doc, string key, int max)
     {
-        if (!int.TryParse(doc.Get(key), out int n) || n < 0 || n > max)
+        if (!int.TryParse(doc.Get(key), NumberStyles.None, CultureInfo.InvariantCulture, out int n) || n < 0 || n > max)
             throw new FormatException($"{key} must be between 0 and {max}.");
         return n;
     }
-    private static Regex Compile(string pattern, string key, int timeout)
+    internal static Regex Compile(string pattern, string key, int timeout)
     {
         if (pattern.Length > RegexDebugger.MaxPatternLength)
             throw new FormatException(key + ": regex is too long.");
         try
         {
-            return new(@"\A(?:" + pattern + @")\z", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(Math.Clamp(timeout, 10, 2000)));
+            string translated = JavaRegexCompat.RewritePossessiveQuantifiers(pattern);
+            return new(RegexDebugger.WrapFullEvent(translated), RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(Math.Clamp(timeout, 10, 2000)));
         }
-        catch (ArgumentException ex) { throw new FormatException(key + ": " + ex.Message, ex); }
+        catch (RegexParseException ex) { throw new FormatException($"{key}: {ex.Message} Fix: {ConfigurationDiagnostics.RegexFix(ex)}", ex); }
     }
     private bool Flag(string key) => document.Get(key).Equals("true", StringComparison.OrdinalIgnoreCase);
     private static (string Text, int Offset) TrimInput(string text, bool trim)
@@ -166,7 +173,9 @@ public sealed class ParserEvaluator
                         .Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t") + (value.Length > 300 ? "…" : "");
                     explanation += $"\nRouting token: {document.Get("submessage.messageid.token")}\nCaptured ID: [{Preview(id)}]"
                         + "\nConfigured IDs (exact, case-sensitive values; not display names):\n"
-                        + string.Join("\n", submessages.Take(20).Select(s => $"submessage[{s.Index}].messageid=[{Preview(s.Id ?? "")}]"))
+                        + string.Join("\n", submessages.Take(20).Select(s => s.Id is null
+                            ? $"submessage[{s.Index}].messageid=(default)"
+                            : $"submessage[{s.Index}].messageid=[{Preview(s.Id)}]"))
                         + (submessages.Count > 20 ? "\nAdditional IDs omitted." : "")
                         + "\nNo pattern regex was tested because no ID matched and no default definition exists."
                         + "\nFor regex-only selection, use a default definition (omit its messageid) with multiple ordered patterns."

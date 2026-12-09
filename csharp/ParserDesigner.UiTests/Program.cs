@@ -48,7 +48,7 @@ internal static class Program
             string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../"));
             string output = Path.Combine(root, "build");
             Directory.CreateDirectory(output);
-            var assembly = Assembly.Load("ArcSight.ParserDesigner");
+            var assembly = Assembly.Load("ConnectorParserStudio.Windows");
             using (var help = (Form)Activator.CreateInstance(assembly.GetType("ParserDesigner.HelpWindow")!, "submessages")!)
             {
                 help.ShowInTaskbar = false;
@@ -60,7 +60,8 @@ internal static class Program
                 var helpTopics = Field<ListBox>(help, "topics");
                 if (!helpBody.Text.Contains("mappings.delimiter", StringComparison.Ordinal))
                     throw new Exception("Contextual submessage help missing");
-                if (helpTopics.Items.Count != 12)
+                int expectedTopics = ((Array)assembly.GetType("ParserDesigner.HelpTopics")!.GetField("All", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!.GetValue(null)!).Length;
+                if (helpTopics.Items.Count != expectedTopics || expectedTopics < 12)
                     throw new Exception("Help topics missing");
                 helpSearch.Text = "overrideeventmappings";
                 if (helpTopics.Items.Count != 1 || !helpBody.Text.Contains("clearfieldafterparsing", StringComparison.Ordinal))
@@ -69,7 +70,7 @@ internal static class Program
                 if (helpTopics.Items.Count != 0 || !helpBody.Text.StartsWith("No topics", StringComparison.Ordinal))
                     throw new Exception("Empty help search should explain result");
                 helpSearch.Clear();
-                if (helpTopics.Items.Count != 12)
+                if (helpTopics.Items.Count != expectedTopics)
                     throw new Exception("Clearing help search should restore all topics");
                 Capture(help, Path.Combine(output, "ui-help.png"));
                 help.Close();

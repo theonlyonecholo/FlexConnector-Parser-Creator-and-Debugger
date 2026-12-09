@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using ParserCore;
@@ -15,6 +16,7 @@ internal sealed partial class MainForm
         pending?.Cancel();
         debounce.Stop();
         result = null;
+        analyzedDocument = null;
         groupRegions = [];
         activeRegexGroup = null;
         populating = true;
@@ -38,7 +40,6 @@ internal sealed partial class MainForm
     {
         debounce.Stop();
         pending?.Cancel();
-        pending?.Dispose();
         pending = new CancellationTokenSource();
         CancellationToken token = pending.Token;
         int run = ++revision;
@@ -65,7 +66,7 @@ internal sealed partial class MainForm
             if (IsDisposed || run != revision || token.IsCancellationRequested)
                 return;
             result = analysis;
-            groupRegions = analysis.Error is null ? RegexGroupMap.Build(expression) : [];
+            groupRegions = analysis.Error is null ? RegexGroupMap.Build(expression, options) : [];
             analyzedText = text;
             PropertiesDocument? doc = null;
             string configError = "";
@@ -74,6 +75,7 @@ internal sealed partial class MainForm
                 doc = new(config);
             }
             catch (FormatException ex) { configError = "Configuration error: " + ex.Message; }
+            analyzedDocument = doc;
             populating = true;
             grid.Rows.Clear();
             foreach (DebugRow row in analysis.Rows)
@@ -92,7 +94,7 @@ internal sealed partial class MainForm
             status.Text = analysis.Status + $" {analysis.Milliseconds:F1} ms";
             var detail = new StringBuilder();
             detail.AppendLine("Engine: .NET. Positions are zero-based UTF-16 indices. Debug navigates results and repeated captures, not internal backtracking.");
-            detail.AppendLine("ArcSight uses Java regex; named groups and other constructs may have different semantics or numbering.");
+            detail.AppendLine("connector uses Java regex; named groups and other constructs may have different semantics or numbering.");
             detail.AppendLine("The i/m/s, Entire message and Trim switches affect the preview only; they are not saved to the parser.");
             if (analysis.Error is not null)
                 detail.AppendLine(analysis.Error + (analysis.ErrorOffset is int offset ? $"\r\nError position in regex: {offset}" : ""));
@@ -105,7 +107,7 @@ internal sealed partial class MainForm
                 if (analysis.Matches.Count > 0)
                 {
                     int groupCount = analysis.Rows.Where(r => r.Match == 1 && r.Group > 0).Select(r => r.Group).Distinct().Count();
-                    if (!int.TryParse(doc.Get("token.count"), out int count) || count != groupCount)
+                    if (!int.TryParse(doc.Get("token.count"), NumberStyles.None, CultureInfo.InvariantCulture, out int count) || count != groupCount)
                         detail.AppendLine($"Warning: token.count={doc.Get("token.count")}; groups shown in the first match={groupCount}.");
                     string severityToken = doc.Get("event.deviceSeverity");
                     if (severityToken.Length > 0)
@@ -118,7 +120,8 @@ internal sealed partial class MainForm
                         catch (FormatException ex) { detail.AppendLine("Severity: " + ex.Message); }
                     }
                 }
-                detail.AppendLine("Extra processors: " + doc.Get("extraprocessor.count") + " — linked files are not executed locally.");
+                string processorCount = doc.Get("extraprocessor.count");
+                detail.AppendLine("Extra processors: " + (processorCount.Length > 0 ? processorCount : "0") + " — linked files are not executed locally.");
             }
             report.Text = detail.ToString();
             PaintHighlights(null);
@@ -126,5 +129,10 @@ internal sealed partial class MainForm
                 HighlightRegexGroup();
         }
         catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            if (!IsDisposed && run == revision)
+                status.Text = "Evaluation error: " + ex.Message;
+        }
     }
 }

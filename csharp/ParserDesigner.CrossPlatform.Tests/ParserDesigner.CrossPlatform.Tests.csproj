@@ -5,5 +5,7 @@
   <ItemGroup>
     <ProjectReference Include="../ParserDesigner.CrossPlatform/ParserDesigner.CrossPlatform.csproj" />
     <Content Include="../../examples/*" Link="examples/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../examples/json/*" Link="examples/json/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../examples/formats/*" Link="examples/formats/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

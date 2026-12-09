@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -6,20 +8,30 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using AvaloniaEdit;
 using ParserCore;
-using System.Text.RegularExpressions;
 
 namespace ParserDesigner.CrossPlatform;
 
 /// <summary>Owns the native editing session. Background previews use immutable snapshots and revision guards.</summary>
-internal sealed class MainWindow : Window
+internal sealed partial class MainWindow : Window
 {
-    internal const string Example = "# FlexConnector Regex Configuration File\nregex=status=(\\\\d+) message=(.*)\ntoken.count=2\ntoken[0].name=Status\ntoken[0].type=String\ntoken[1].name=Message\ntoken[1].type=String\nevent.deviceSeverity=Status\nevent.message=Message\nseverity.map.high.if.deviceSeverity=400..599\n";
-    internal readonly TextEditor Source = Ui.Editor(Example);
-    internal readonly TextEditor Pattern = Ui.Editor(@"status=(\d+) message=(.*)");
+    /// <summary>Release version from csharp/Directory.Build.props, shown in the title bar.</summary>
+    internal static readonly string AppVersion = typeof(MainWindow).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "";
+    internal const string Example = "# connector parser Regex Configuration File\nregex=status=(\\\\d+) message=(.*)\ntoken.count=2\ntoken[0].name=Status\ntoken[0].type=String\ntoken[1].name=Message\ntoken[1].type=String\nevent.deviceSeverity=Status\nevent.message=Message\nseverity.map.high.if.deviceSeverity=400..599\n";
+    internal readonly TextEditor Source = Ui.PropertiesEditor(Example);
+    internal readonly TextEditor Pattern = Ui.RegexEditor(@"status=(\d+) message=(.*)");
     internal readonly TextEditor Message = Ui.Editor("status=404 message=Resource missing");
     private readonly TextEditor report = Ui.Editor(readOnly: true);
     private readonly ListBox captures = new();
     private readonly TextBlock status = Ui.Label("Ready");
+    private readonly TextBlock eventCounter = Ui.Label("");
+    private readonly Button previousEventButton;
+    private readonly Button nextEventButton;
+    private readonly StackPanel eventNavigator;
+    private int currentEvent;
+    private bool scrollToEvent;
+    private readonly TextBlock patternLabel = Ui.Label("REGEX · click inside a capturing group to locate its text");
+    private readonly TextBlock elementsTabHeader = Ui.Label("Regex elements", 14);
+    private readonly TextBlock capturesTabHeader = Ui.Label("Regex captures", 14);
     private readonly CheckBox automatic = new() { Content = "Automatic", IsChecked = true };
     private readonly CheckBox ignoreCase = new() { Content = "Ignore case" };
     private readonly CheckBox multiline = new() { Content = "Multiline" };
@@ -27,6 +39,12 @@ internal sealed class MainWindow : Window
     private readonly CheckBox entire = new() { Content = "Entire message" };
     private readonly CheckBox trim = new() { Content = "Trim spaces/tabs" };
     private readonly NumericUpDown timeout = new() { Minimum = 10, Maximum = 2000, Value = 250, Increment = 50, Width = 150 };
+    private readonly Button submessagesButton;
+    private readonly Button presetsButton;
+    private readonly Button groupButton;
+    private readonly Button javaCheckButton;
+    private readonly Button writePatternButton;
+    private readonly Button loadPatternButton;
     private readonly CaptureHighlighter painter;
     private readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly SemaphoreSlim worker = new(1);
@@ -36,6 +54,10 @@ internal sealed class MainWindow : Window
     private string savedSource = Example, savedPattern = @"status=(\d+) message=(.*)";
     private string? path;
     private DebugResult? result;
+    private JsonEvaluationResult? jsonResult;
+    private IReadOnlyList<JsonLeaf> jsonLeaves = [];
+    private StructuredEvaluationResult? structuredResult;
+    private IReadOnlyList<StructuredLeaf> structuredLeaves = [];
     private IReadOnlyList<RegexGroupRegion> groups = [];
     private readonly TabControl tabs;
     private readonly ListBox elements = new();
@@ -43,37 +65,93 @@ internal sealed class MainWindow : Window
     private ElementDebugResult? elementPreview;
     private bool selectingElement;
     internal bool IsDirty => Source.Text != savedSource || Pattern.Text != savedPattern;
+    // A pasted parser with plain absolute paths fits JSON and XML; an XML sample in Message decides (see SampleFamilyHint).
+    private string? InspectionName => ParserInspection.SampleFamilyHint(Source.Text, path, Message.Text) ?? path;
+    internal string ParserFamily
+    {
+        get
+        {
+            try
+            {
+                return ParserInspection.Inspect(Source.Text, InspectionName).Family;
+            }
+            catch (FormatException) { return "Unknown"; }
+        }
+    }
+    internal bool IsJsonMode => ParserFamily == "JSON";
+    private static bool IsStructuredFamily(string family) => family is "Delimited" or "Key-value" or "XML" or "Database";
 
     public MainWindow()
     {
-        Ui.Setup(this, "ArcSight Parser Designer · Cross-platform 2.8.0", 1380, 980);
-        MinWidth = 900;
-        MinHeight = 800;
+        Ui.Setup(this, "Connector Parser Studio · New parser · " + AppVersion, 1240, 820);
+        MinWidth = 880;
+        MinHeight = 760;
         painter = CaptureHighlighter.Attach(Message);
+        var subtitle = new TextBlock { Text = "connector · Cross-platform workbench", FontSize = 12 };
+        Appearance.Use(subtitle, TextBlock.ForegroundProperty, Appearance.HeaderSubtle);
+        themeChoice.SelectedIndex = (int)Appearance.Current.Theme;
+        densityChoice.SelectedIndex = (int)Appearance.Current.Density;
+        themeChoice.SelectionChanged += (_, _) => ChangeAppearance();
+        densityChoice.SelectionChanged += (_, _) => ChangeAppearance();
+        Ui.Tip(themeChoice, "Color theme. System follows the operating system's light or dark setting. Saved for this user.");
+        Ui.Tip(densityChoice, "Control spacing. Compact fits more on small or scaled displays. Saved for this user.");
+        Avalonia.Automation.AutomationProperties.SetName(themeChoice, "Theme");
+        Avalonia.Automation.AutomationProperties.SetName(densityChoice, "Density");
+        var appearance = new StackPanel
+        {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            Spacing = 8,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Children = { themeChoice, densityChoice }
+        };
         var header = new Border
         {
-            Background = Brush.Parse("#142238"),
-            Padding = new Thickness(20, 14),
-            Child = Ui.Stack(new TextBlock { Text = "PARSER STUDIO", FontSize = 23, Foreground = Brushes.White },
-                new TextBlock { Text = "ArcSight FlexConnector · Cross-platform workbench", Foreground = Brush.Parse("#bcd0e8") })
+            Padding = new Thickness(16, 8),
+            Child = Ui.Columns("*,Auto", Ui.Stack(new TextBlock { Text = "PARSER STUDIO", FontSize = 19, Foreground = Brushes.White }, subtitle), appearance)
         };
+        Appearance.Use(header, Border.BackgroundProperty, Appearance.HeaderBackground);
         Button Command(string name, Func<Task> action, string hint) => Ui.AsyncButton(name, () => Ui.Guard(this, action), hint);
-        var toolbar = Ui.Bar(
-            Command("Open…", OpenAsync, "Open a .properties parser; offers to save unsaved changes."),
-            Command("Save", () => SaveAsync(false), "Save configuration and optionally synchronize the working regex. Ctrl+S."),
-            Command("Save as…", () => SaveAsync(true), "Save the parser to another file."),
-            Command("Load message…", LoadMessageAsync, "Load one text file into Message."),
-            Command("Suggest parser…", SuggestAsync, "Build an offline parser draft from multiple sample logs and validate its coverage."),
-            Command("Tokens…", EditTokensAsync, "Create named tokens and formats from capturing groups."),
-            Command("Submessages…", EditSubmessagesAsync, "Edit message IDs, ordered body patterns and mappings."),
-            Command("Event mapping…", EditMappingAsync, "Assign tokens, constants or expressions to event fields."),
-            Command("Category maps…", EditCategoryMapsAsync, "Create CSV category maps and edit the persistent category dictionary."),
-            Command("Severity / processors…", EditAdvancedAsync, "Normalize severity and configure downstream parsers."),
-            Command("Test log file…", OpenBatchAsync, "Test a parser against all lines, inspect routes and tune it."), Ui.Help(this, "start"));
-        toolbar.Children.Insert(toolbar.Children.Count - 1,
-            Command("Event preview / tests…", () => new EventPreviewDialog(Source.Text, Message.Text,
-                path is null ? null : Path.GetDirectoryName(path), path).ShowDialog(this),
-                "Inspect configuration compatibility, final event fields, map dependencies and expected-field tests."));
+        string HelpTopicForMode() => ParserFamily switch
+        {
+            "JSON" => "json",
+            "Delimited" or "Key-value" or "XML" or "Database" => "parser-formats",
+            _ => "start"
+        };
+        submessagesButton = Command("Submessages…", EditSubmessagesAsync, "Edit message IDs, ordered body patterns and mappings (regex parsers).");
+        // Commands are grouped by task: files, parser definition, and testing, in one wrapping row.
+        var toolbar = Ui.Bar([
+            .. Ui.Group("File", false,
+                Command("New…", NewParserAsync, "Start a new parser from a template (Regex, JSON, Delimited, Key-value, XML, or Database)."),
+                Command("Open…", OpenAsync, "Open a .properties parser (Regex, JSON, Delimited, Key-value, XML, or Database)."),
+                Command("Save", () => SaveAsync(false), "Save configuration and optionally synchronize the working pattern/setting. Ctrl+S."),
+                Command("Save as…", () => SaveAsync(true), "Save the parser to another file."),
+                Command("Load message…", LoadMessageAsync, "Load a sample log, JSON, CSV, or XML file into Message.")),
+            .. Ui.Group("Parser", true,
+                Command("Tokens…", EditTokensAsync, "Configure named tokens and formats for the active parser family."),
+                submessagesButton,
+                Command("Event mapping…", EditMappingAsync, "Assign tokens, constants or expressions to event fields and additionaldata entries."),
+                Command("Category maps…", EditCategoryMapsAsync, "Create CSV category maps and edit the persistent category dictionary."),
+                Command("Severity / processors…", EditAdvancedAsync, "Normalize severity and configure downstream parsers (regex, JSON, delimited, key-value, XML, CSV maps, NT subparser).")),
+            .. Ui.Group("Testing", true,
+                Command("Event preview / tests…", () => new EventPreviewDialog(Source.Text, Message.Text,
+                    path is null ? null : Path.GetDirectoryName(path), InspectionName).ShowDialog(this),
+                    "Inspect configuration compatibility, final event fields, schema checks, downstream processors and expected-field tests."),
+                Command("Test log file…", OpenBatchAsync, "Batch-test logs, JSON/NDJSON, CSV, XML, or database sample rows and inspect routes.")),
+            Ui.Help(this, HelpTopicForMode)]);
+        previousEventButton = Command("Previous event", () => MoveEventAsync(-1), "Show tokens and highlights for the previous event loaded in Message.");
+        nextEventButton = Command("Next event", () => MoveEventAsync(1), "Show tokens and highlights for the next event loaded in Message.");
+        eventNavigator = new StackPanel
+        {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            Spacing = 8,
+            IsVisible = false,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Children = { previousEventButton, eventCounter, nextEventButton }
+        };
+        eventCounter.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        status.TextWrapping = TextWrapping.Wrap;
+        status.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        var statusRow = Ui.Columns("*,Auto", status, eventNavigator);
         var options = Ui.Bar(automatic, ignoreCase, multiline, singleline, entire, trim, Ui.Columns("Auto,Auto", Ui.Label("Timeout (ms)"), timeout));
         foreach (var check in new[] { automatic, ignoreCase, multiline, singleline, entire, trim })
         {
@@ -88,39 +166,92 @@ internal sealed class MainWindow : Window
         Ui.Tip(entire, "Require a whole-input match. File testing always uses whole-event matching.");
         Ui.Tip(trim, "Trim spaces/tabs at both ends for preview; keep original capture positions.");
         Ui.Tip(timeout, "Time limit for each regex operation, from 10 to 2000 milliseconds.");
-        Ui.Tip(Pattern, "Decoded regex, e.g. \\d. Click inside a group to highlight its captures. Long expressions wrap.");
+        Ui.Tip(Pattern, "Working regex, JSON/XML trigger location, delimiter, key-value delimiters, or database SQL query.");
         Ui.Tip(Source, "Java properties syntax. Backslashes are doubled here. Changes remain in memory until Save.");
-        Ui.Tip(Message, "Paste a sample log. Captured tokens use distinct colors; selected captures are blue.");
-        Ui.Tip(captures, "Match / group / repeated capture / zero-based UTF-16 position / length / value. Click to highlight.");
-        var actions = Ui.Bar(Command("Test / Debug (F5)", AnalyzeAsync, "Inspect regex elements and captures from the final match; this is not an internal backtracking trace."),
-            Command("Regex presets…", () => RegexEditorActions.PresetsAsync(this, Pattern), "Manage saved regex presets and replace matching selected text."),
-            Command("Group selection", () => { RegexEditorActions.Group(Pattern); return Task.CompletedTask; }, "Wrap selected regex text in a capturing group. This changes group numbering; review tokens."),
+        Ui.Tip(Message, "Paste a sample log, JSON, CSV, key-value, XML, or database sample row. Extracted tokens are highlighted.");
+        Ui.Tip(captures, "Extracted captures or structured tokens. Click to highlight in Message.");
+        presetsButton = Command("Regex presets…", () => RegexEditorActions.PresetsAsync(this, Pattern), "Manage saved regex presets and replace matching selected text.");
+        groupButton = Command("Group selection", () => { RegexEditorActions.Group(Pattern); return Task.CompletedTask; }, "Wrap selected regex text in a capturing group. This changes group numbering; review tokens.");
+        javaCheckButton = Command("Java regex check…", () => new JavaRegexDialog(Pattern.Text, Message.Text,
+            ignoreCase.IsChecked == true, multiline.IsChecked == true, singleline.IsChecked == true).ShowDialog(this),
+            "Compare the regex in java.util.regex (connector) and .NET (this preview) for the events in Message.");
+        writePatternButton = Command("Write regex to configuration", () => { WritePattern(); return Task.CompletedTask; }, "Write the working pattern/trigger/delimiter/query into configuration.");
+        loadPatternButton = Command("Load regex from configuration", ReadPatternAsync, "Load regex, trigger location, delimiter, or query from configuration into the working field.");
+        var actions = Ui.Bar(Command("Test / Debug (F5)", () => AnalyzeAsync(true), "Inspect regex elements/captures or structured token extractions from the current Message."),
+            presetsButton,
+            groupButton,
+            javaCheckButton,
             Ui.Button("Previous element", () => MoveElement(-1)), Ui.Button("Next element", () => MoveElement(1)),
             Ui.Button("Stop", Stop, "Cancel the preview; a running regex is bounded by its timeout."),
-            Command("Write regex to configuration", () => { WritePattern(); return Task.CompletedTask; }, "Escape and write the regex property without regenerating tokens."),
-            Command("Load regex from configuration", ReadPatternAsync, "Decode the regex property, replacing the working expression."));
+            writePatternButton,
+            loadPatternButton, Command("Check configuration", CheckConfigurationAsync, "Show suggested fixes in Diagnostics."));
         tabs = new TabControl
         {
             ItemsSource = new[]
             {
                 new TabItem { Header = Ui.Label("Configuration .properties", 14), Content = Source },
-                new TabItem { Header = Ui.Label("Regex elements", 14), Content = elements },
-                new TabItem { Header = Ui.Label("Regex captures", 14), Content = Ui.Rows("Auto,*", Ui.Bar(Ui.Button("Previous capture", () => MoveCapture(-1)), Ui.Button("Next capture", () => MoveCapture(1))), captures) },
+                new TabItem { Header = elementsTabHeader, Content = elements },
+                new TabItem { Header = capturesTabHeader, Content = Ui.Rows("Auto,*", Ui.Bar(Ui.Button("Previous capture", () => MoveCapture(-1)), Ui.Button("Next capture", () => MoveCapture(1))), captures) },
                 new TabItem { Header = Ui.Label("Diagnostics", 14), Content = report }
             }
         };
-        var editors = Ui.Rows("Auto,90,Auto,66,Auto,Auto,Auto,*",
-            Ui.Label("MESSAGE · token colors follow capture groups"), Message,
-            Ui.Label("REGEX · click inside a capturing group to locate its text"), Pattern,
-            options, actions, status, tabs);
+        var editors = new Grid
+        {
+            RowDefinitions =
+            {
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(new GridLength(76, GridUnitType.Pixel)) { MinHeight = 48 },
+                new RowDefinition(new GridLength(6, GridUnitType.Pixel)),
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(new GridLength(56, GridUnitType.Pixel)) { MinHeight = 36 },
+                new RowDefinition(new GridLength(6, GridUnitType.Pixel)),
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(GridLength.Star) { MinHeight = 100 }
+            }
+        };
+        static GridSplitter MakeSplitter()
+        {
+            var splitter = new GridSplitter { ResizeDirection = GridResizeDirection.Rows, Height = 6, Margin = new Thickness(0, 2) };
+            Appearance.Use(splitter, GridSplitter.BackgroundProperty, Appearance.Splitter);
+            return splitter;
+        }
+        Control[] editorRows =
+        [
+            Ui.Label("MESSAGE · token colors follow capture groups or structured field locations"),
+            Message,
+            MakeSplitter(),
+            patternLabel,
+            Pattern,
+            MakeSplitter(),
+            options,
+            actions,
+            statusRow,
+            tabs
+        ];
+        for (int i = 0; i < editorRows.Length; i++)
+        {
+            Grid.SetRow(editorRows[i], i);
+            editors.Children.Add(editorRows[i]);
+        }
         Content = Ui.Rows("Auto,Auto,*", header, new Border { Padding = new Thickness(16, 0), Child = toolbar },
             new Border { Padding = new Thickness(16, 0, 16, 16), Child = Ui.Card(editors) });
-        Source.TextChanged += (_, _) => { UpdateTitle(); Invalidate(); };
+        Source.TextChanged += (_, _) => { UpdateModeUi(); UpdateTitle(); Invalidate(); };
+        Source.TextArea.Caret.PositionChanged += (_, _) => HighlightPropertyInMessage();
         Pattern.TextChanged += (_, _) => { UpdateTitle(); Invalidate(); };
-        Message.TextChanged += (_, _) => Invalidate();
+        Message.TextChanged += (_, _) => { currentEvent = 0; Invalidate(); };
         Pattern.TextArea.Caret.PositionChanged += (_, _) => HighlightGroup();
         elements.SelectionChanged += (_, _) => SelectElement();
-        captures.SelectionChanged += (_, _) => Paint(captures.SelectedItem is CaptureItem item ? item.Row : null);
+        captures.SelectionChanged += (_, _) =>
+        {
+            if (captures.SelectedItem is CaptureItem item)
+                Paint(item.Row);
+            else if (captures.SelectedItem is JsonCaptureItem jsonItem)
+                PaintJson(jsonItem.Token);
+            else if (captures.SelectedItem is StructuredCaptureItem structuredItem)
+                PaintStructured(structuredItem.Token);
+        };
         debounce.Tick += async (_, _) => { debounce.Stop(); await AnalyzeAsync(); };
         Opened += async (_, _) => await AnalyzeAsync();
         KeyDown += async (_, e) =>
@@ -128,7 +259,7 @@ internal sealed class MainWindow : Window
             if (e.Key == Key.F5)
             {
                 e.Handled = true;
-                await AnalyzeAsync();
+                await AnalyzeAsync(true);
             }
             if (e.Key == Key.S && (e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta)))
             {
@@ -136,7 +267,7 @@ internal sealed class MainWindow : Window
                 await Ui.Guard(this, () => SaveAsync(false));
             }
         };
-        Ui.HelpKey(this, "start");
+        Ui.HelpKey(this, HelpTopicForMode);
         Closing += async (_, e) =>
         {
             if (allowClose || !IsDirty)
@@ -158,7 +289,138 @@ internal sealed class MainWindow : Window
         Closed += (_, _) => { closing = true; debounce.Stop(); previewCancellation?.Cancel(); };
     }
 
-    private void UpdateTitle() => Title = $"ArcSight Parser Designer · {Path.GetFileName(path) ?? "New parser"}{(IsDirty ? " *" : "")} · 2.8.0";
+    private void UpdateModeUi()
+    {
+        string family = ParserFamily;
+        bool isRegex = family is "Regex" or "Unknown";
+        var colorizer = Pattern.TextArea.TextView.LineTransformers.OfType<SyntaxColorizer>().Single();
+        if (colorizer.Enabled != isRegex)
+        {
+            colorizer.Enabled = isRegex;
+            Pattern.TextArea.TextView.Redraw();
+        }
+        patternLabel.Text = family switch
+        {
+            "JSON" => "JSON TRIGGER LOCATION · e.g. / or /records · inspect JSON tokens in Captures and leaf paths in Elements",
+            "Delimited" => @"DELIMITED SEPARATOR · e.g. , | ; or \t · inspect columns in Elements and tokens in Captures",
+            "Key-value" => "KEY-VALUE DELIMITERS · key.delimiter (or key.delimiter | key.value.delimiter, e.g. && | =)",
+            "XML" => "XML EVENT LOCATION · XPath (trigger.node.location, e.g. /Events/Event) or dotted node path (unique.element.path, e.g. root.children(Event))",
+            "Database" => "DATABASE SQL QUERY · simulated offline against JSON / CSV / key=value sample rows in Message",
+            _ => "REGEX · click inside a capturing group to locate its text"
+        };
+        elementsTabHeader.Text = family switch
+        {
+            "JSON" => "JSON fields",
+            "Delimited" => "Delimited columns",
+            "Key-value" => "Key-value pairs",
+            "XML" => "XML fields",
+            "Database" => "Database columns",
+            _ => "Regex elements"
+        };
+        capturesTabHeader.Text = isRegex ? "Regex captures" : $"{family} tokens";
+        string writeLabel = isRegex ? "Write regex to configuration" : "Write setting to configuration";
+        string loadLabel = isRegex ? "Load regex from configuration" : "Load setting from configuration";
+        if (!Equals(writePatternButton.Content, writeLabel))
+        {
+            writePatternButton.Content = writeLabel;
+            Avalonia.Automation.AutomationProperties.SetName(writePatternButton, writeLabel);
+        }
+        if (!Equals(loadPatternButton.Content, loadLabel))
+        {
+            loadPatternButton.Content = loadLabel;
+            Avalonia.Automation.AutomationProperties.SetName(loadPatternButton, loadLabel);
+        }
+        ignoreCase.IsEnabled = isRegex;
+        multiline.IsEnabled = isRegex;
+        singleline.IsEnabled = isRegex;
+        entire.IsEnabled = isRegex;
+        trim.IsEnabled = isRegex;
+        timeout.IsEnabled = isRegex;
+        presetsButton.IsEnabled = isRegex;
+        javaCheckButton.IsEnabled = isRegex;
+        groupButton.IsEnabled = isRegex;
+        submessagesButton.IsEnabled = isRegex;
+    }
+
+    private static string ReadWorkingPatternFromDoc(PropertiesDocument doc, string family) => family switch
+    {
+        "JSON" => JsonParserEvaluator.NormalizePath(doc.Get("trigger.node.location")),
+        "Delimited" => (doc.Get("delimiter") is { Length: > 0 } d ? d : doc.Get("delimited.delimiter") is { Length: > 0 } d2 ? d2 : ",") switch
+        {
+            "\t" => @"\t",
+            var other => other
+        },
+        "Key-value" => FormatKeyValueWorkingPattern(doc),
+        "XML" => XmlParserEvaluator.ReadTrigger(doc),
+        "Database" => doc.Get("query"),
+        _ => doc.Get("regex")
+    };
+
+    private static string FormatKeyValueWorkingPattern(PropertiesDocument doc)
+    {
+        string kd = doc.Get("key.delimiter") is { Length: > 0 } k ? k : " ";
+        if (kd == "\t")
+            kd = @"\t";
+        string kvd = doc.Get("key.value.delimiter") is { Length: > 0 } kv ? kv : "=";
+        return kvd == "=" ? kd : $"{kd} | {kvd}";
+    }
+
+    private static void WriteWorkingPatternToDoc(PropertiesDocument doc, string family, string pattern)
+    {
+        switch (family)
+        {
+            case "JSON":
+                doc.Set("trigger.node.location", JsonParserEvaluator.NormalizePath(pattern));
+                break;
+            case "Delimited":
+                string d = pattern == @"\t" ? "\t" : (pattern.Length == 0 ? "," : pattern);
+                doc.Set("delimiter", d);
+                break;
+            case "Key-value":
+                int pipe = pattern.IndexOf(" | ", StringComparison.Ordinal);
+                if (pipe > 0)
+                {
+                    string kd = pattern[..pipe];
+                    doc.Set("key.delimiter", kd == @"\t" ? "\t" : kd);
+                    doc.Set("key.value.delimiter", pattern[(pipe + 3)..]);
+                }
+                else
+                {
+                    string kd = pattern == @"\t" ? "\t" : (pattern.Length == 0 ? " " : pattern);
+                    doc.Set("key.delimiter", kd);
+                }
+                break;
+            case "XML":
+                XmlParserEvaluator.WriteTrigger(doc, pattern);
+                break;
+            case "Database":
+                doc.Set("query", pattern.Trim());
+                break;
+            default:
+                doc.Set("regex", pattern);
+                break;
+        }
+    }
+
+    private static bool IsPatternSynced(PropertiesDocument doc, string family, string workingPattern)
+    {
+        string configured = ReadWorkingPatternFromDoc(doc, family);
+        return family == "JSON"
+            ? JsonParserEvaluator.NormalizePath(configured) == JsonParserEvaluator.NormalizePath(workingPattern)
+            : configured == workingPattern;
+    }
+
+    private static string SuggestedFileNameForFamily(string family) => family switch
+    {
+        "JSON" => "parser.jsonparser.properties",
+        "Delimited" => "parser.sdkfilereader.properties",
+        "Key-value" => "parser.sdkkeyvaluefilereader.properties",
+        "XML" => "parser.xmlparser.properties",
+        "Database" => "parser.sdkdatabase.properties",
+        _ => "parser.sdkrfilereader.properties"
+    };
+
+    private void UpdateTitle() => Title = $"Connector Parser Studio · {Path.GetFileName(path) ?? "New parser"}{(IsDirty ? " *" : "")} · {AppVersion}";
     internal RegexOptions Options => (ignoreCase.IsChecked == true ? RegexOptions.IgnoreCase : RegexOptions.None)
         | (multiline.IsChecked == true ? RegexOptions.Multiline : RegexOptions.None)
         | (singleline.IsChecked == true ? RegexOptions.Singleline : RegexOptions.None);
@@ -168,6 +430,10 @@ internal sealed class MainWindow : Window
         previewCancellation?.Cancel();
         debounce.Stop();
         result = null;
+        jsonResult = null;
+        jsonLeaves = [];
+        structuredResult = null;
+        structuredLeaves = [];
         painter.Paint(Message, []);
         captures.ItemsSource = null;
         elementResults = [];
@@ -186,22 +452,289 @@ internal sealed class MainWindow : Window
         previewCancellation?.Cancel();
         status.Text = "Evaluation stopped.";
     }
-    internal async Task AnalyzeAsync()
+    private void SetStatus(string text, string tone = "neutral")
+    {
+        status.Text = text;
+        statusTone?.Dispose();
+        statusTone = Appearance.Track(status, TextBlock.ForegroundProperty, tone switch
+        {
+            "error" => Appearance.ErrorText,
+            "warn" => Appearance.WarningText,
+            "ok" => Appearance.OkText,
+            _ => Appearance.NeutralText
+        });
+    }
+    private IDisposable? statusTone;
+    private readonly ComboBox themeChoice = new() { ItemsSource = new[] { "Light", "Dark", "System theme" }, MinWidth = 130 };
+    private readonly ComboBox densityChoice = new() { ItemsSource = new[] { "Comfortable", "Compact" }, MinWidth = 130 };
+    private void ChangeAppearance()
+    {
+        if (Application.Current is not { } app || themeChoice.SelectedIndex < 0 || densityChoice.SelectedIndex < 0)
+            return;
+        var settings = new AppearanceSettings((ThemeChoice)themeChoice.SelectedIndex, (DensityChoice)densityChoice.SelectedIndex);
+        if (settings == Appearance.Current)
+            return;
+        if (Appearance.Change(app, settings) is { } problem)
+            SetStatus(problem, "warn");
+    }
+    private async Task CheckConfigurationAsync()
     {
         debounce.Stop();
         previewCancellation?.Cancel();
-        previewCancellation?.Dispose();
+        int current = ++revision;
+        string source = Source.Text;
+        string? inspectionName = InspectionName;
+        var issues = await Task.Run(() => ConfigurationDiagnostics.Check(source, inspectionName));
+        if (closing || current != revision || Source.Text != source)
+            return;
+        report.Text = issues.Count == 0 ? "No issues found by the local checker." : string.Join("\n\n", issues);
+        tabs.SelectedIndex = 3;
+        SetStatus(issues.Count == 0 ? "Configuration checked" : $"Configuration issues: {issues.Count}", issues.Count == 0 ? "ok" : "warn");
+    }
+
+    internal async Task AnalyzeAsync(bool switchTab = false)
+    {
+        debounce.Stop();
+        previewCancellation?.Cancel();
         previewCancellation = new();
         var cancellation = previewCancellation.Token;
         int current = ++revision;
         string pattern = Pattern.Text, text = Message.Text, source = Source.Text;
+        string? inspectionName = InspectionName;
+        int eventIndex = currentEvent;
         var options = Options;
         bool full = entire.IsChecked == true, trimValue = trim.IsChecked == true;
         int timeoutMs = (int)(timeout.Value ?? 250);
-        status.Text = "Evaluating regex…";
+        string family;
+        try
+        {
+            family = ParserInspection.Inspect(source, inspectionName).Family;
+        }
+        catch (FormatException ex)
+        {
+            SetStatus("Invalid configuration. See Diagnostics.", "error");
+            report.Text = ex.Message;
+            if (switchTab)
+                tabs.SelectedIndex = 3;
+            return;
+        }
+        UpdateModeUi();
+        SetStatus(family == "Regex" ? "Evaluating regex…" : $"Evaluating {family} parser…");
         try
         {
             await worker.WaitAsync(cancellation);
+            if (family == "JSON")
+            {
+                JsonEvaluationResult evaluated;
+                IReadOnlyList<JsonLeaf> leaves;
+                IReadOnlyList<string> warnings;
+                PropertiesDocument? doc = null;
+                string configError = "";
+                try
+                {
+                    (evaluated, leaves, warnings, doc, configError) = await Task.Run(() =>
+                    {
+                        PropertiesDocument? parsedDoc = null;
+                        string err = "";
+                        try
+                        {
+                            parsedDoc = new PropertiesDocument(source);
+                            var draft = new PropertiesDocument(source);
+                            draft.Set("trigger.node.location", JsonParserEvaluator.NormalizePath(pattern));
+                            var evaluator = new JsonParserEvaluator(draft.Source);
+                            var eval = evaluator.Evaluate(text, cancellation);
+                            IReadOnlyList<JsonLeaf> foundLeaves;
+                            try
+                            {
+                                foundLeaves = JsonParserEvaluator.InspectLeavesForEvent(text, pattern, eventIndex, cancellation);
+                            }
+                            catch (System.Text.Json.JsonException)
+                            {
+                                foundLeaves = [];
+                            }
+                            return (eval, foundLeaves, evaluator.Warnings, parsedDoc, err);
+                        }
+                        catch (FormatException ex)
+                        {
+                            err = ex.Message;
+                            return (new JsonEvaluationResult(false, ex.Message, [], ex.Message), (IReadOnlyList<JsonLeaf>)[], (IReadOnlyList<string>)[], parsedDoc, err);
+                        }
+                    }, cancellation);
+                }
+                finally { worker.Release(); }
+                if (closing || current != revision || cancellation.IsCancellationRequested)
+                    return;
+                jsonResult = evaluated;
+                jsonLeaves = leaves;
+                structuredResult = null;
+                structuredLeaves = [];
+                result = null;
+                elementResults = [];
+                elementPreview = null;
+                selectingElement = true;
+                try
+                {
+                    elements.ItemsSource = leaves.Select(l => $"{l.Path} ({l.SuggestedType}) → {(l.Value.Length > 100 ? l.Value[..100] + "…" : l.Value)}").ToArray();
+                }
+                finally { selectingElement = false; }
+                if (currentEvent >= evaluated.Events.Count)
+                    currentEvent = Math.Max(0, evaluated.Events.Count - 1);
+                var firstEvent = CurrentJsonEvent;
+                captures.ItemsSource = firstEvent?.Tokens.Select(t => new JsonCaptureItem(t)).ToArray() ?? [];
+                UpdateEventNavigator(evaluated.Events.Count);
+                string jsonStatus = evaluated.Events.Count > 1 && firstEvent is not null
+                    ? $"Event {currentEvent + 1} of {evaluated.Events.Count} ({firstEvent.TriggerPath}) · {firstEvent.Tokens.Count(t => t.Found)}/{firstEvent.Tokens.Count} tokens extracted. Use Previous/Next event, or Test log file… to check all events at once."
+                    : evaluated.Status;
+                SetStatus(jsonStatus, !evaluated.Success || configError.Length > 0 ? "error" : warnings.Count > 0 ? "warn" : "ok");
+                var diag = new StringBuilder("Mode: connector JSON parser preview.\n");
+                if (configError.Length > 0)
+                    diag.AppendLine(configError);
+                foreach (string w in warnings)
+                    diag.AppendLine("Warning: " + w);
+                if (evaluated.Error is not null)
+                    diag.AppendLine("JSON error: " + evaluated.Error);
+                if (doc is not null)
+                {
+                    var inspection = ParserInspection.Inspect(source, inspectionName);
+                    if (inspection.Diagnostics.Count > 0)
+                        diag.AppendLine(string.Join("\n", inspection.Diagnostics));
+                    if (!IsPatternSynced(doc, family, pattern))
+                        diag.AppendLine("The working trigger.node.location differs from the configuration. Synchronize before file testing.");
+                    string sevToken = doc.Get("event.deviceSeverity");
+                    var sevMatch = firstEvent?.Tokens.LastOrDefault(t => t.Found && t.Name == sevToken && t.Value is not null);
+                    if (sevMatch is not null)
+                        try
+                        {
+                            diag.AppendLine(AdvancedConfiguration.PreviewSeverity(doc, sevMatch.Value!));
+                        }
+                        catch (FormatException ex) { diag.AppendLine(ex.Message); }
+                }
+                diag.AppendLine($"Discovered JSON leaf paths under {JsonParserEvaluator.NormalizePath(pattern)}: {leaves.Count}.");
+                report.Text = diag.ToString();
+                PaintJson();
+                if (scrollToEvent && firstEvent?.Tokens.FirstOrDefault(t => t.Found && t.ValueIndex >= 0) is { } anchor)
+                    ScrollMessageTo(anchor.ValueIndex, 0);
+                scrollToEvent = false;
+                if (switchTab && tabs.SelectedIndex == 0)
+                    tabs.SelectedIndex = !evaluated.Success || configError.Length > 0 ? 3 : 2;
+                return;
+            }
+            if (IsStructuredFamily(family))
+            {
+                StructuredEvaluationResult evaluated;
+                IReadOnlyList<StructuredLeaf> leaves;
+                PropertiesDocument? doc = null;
+                string configError = "";
+                try
+                {
+                    (evaluated, leaves, doc, configError) = await Task.Run(() =>
+                    {
+                        PropertiesDocument? parsedDoc = null;
+                        string err = "";
+                        try
+                        {
+                            parsedDoc = new PropertiesDocument(source);
+                            var draft = new PropertiesDocument(source);
+                            WriteWorkingPatternToDoc(draft, family, pattern);
+                            StructuredEvaluationResult eval;
+                            IReadOnlyList<StructuredLeaf> foundLeaves;
+                            switch (family)
+                            {
+                                case "Delimited":
+                                    var delimEval = new DelimitedParserEvaluator(draft.Source);
+                                    eval = delimEval.Evaluate(text, cancellation);
+                                    string quoteText = draft.Get("quote");
+                                    char? q = quoteText.Equals("none", StringComparison.OrdinalIgnoreCase) ? null : quoteText.Length > 0 ? quoteText[0] : '"';
+                                    foundLeaves = DelimitedParserEvaluator.InspectLeaves(text, delimEval.Delimiter, q,
+                                        draft.Get("trim.tokens").Equals("true", StringComparison.OrdinalIgnoreCase), cancellation);
+                                    break;
+                                case "Key-value":
+                                    var kvEval = new KeyValueParserEvaluator(draft.Source);
+                                    eval = kvEval.Evaluate(text, cancellation);
+                                    foundLeaves = KeyValueParserEvaluator.InspectLeaves(text, kvEval.KeyDelimiter, kvEval.KeyValueDelimiter, cancellation);
+                                    break;
+                                case "XML":
+                                    var xmlEval = new XmlParserEvaluator(draft.Source);
+                                    eval = xmlEval.Evaluate(text, cancellation);
+                                    try
+                                    {
+                                        foundLeaves = XmlParserEvaluator.InspectLeaves(text, xmlEval.TriggerLocation, cancellation);
+                                    }
+                                    catch (Exception)
+                                    {
+                                        foundLeaves = [];
+                                    }
+                                    break;
+                                default:
+                                    var dbEval = new DatabaseParserEvaluator(draft.Source);
+                                    eval = dbEval.Evaluate(text, cancellation);
+                                    foundLeaves = DatabaseParserEvaluator.InspectLeaves(text, dbEval.Query, cancellation);
+                                    break;
+                            }
+                            return (eval, foundLeaves, parsedDoc, err);
+                        }
+                        catch (FormatException ex)
+                        {
+                            err = ex.Message;
+                            return (new StructuredEvaluationResult(false, ex.Message, [], ex.Message), (IReadOnlyList<StructuredLeaf>)[], parsedDoc, err);
+                        }
+                    }, cancellation);
+                }
+                finally { worker.Release(); }
+                if (closing || current != revision || cancellation.IsCancellationRequested)
+                    return;
+                structuredResult = evaluated;
+                structuredLeaves = leaves;
+                jsonResult = null;
+                jsonLeaves = [];
+                result = null;
+                elementResults = [];
+                elementPreview = null;
+                selectingElement = true;
+                try
+                {
+                    elements.ItemsSource = leaves.Select(l => $"{l.Selector} ({l.SuggestedType}) → {(l.Value.Length > 100 ? l.Value[..100] + "…" : l.Value)}").ToArray();
+                }
+                finally { selectingElement = false; }
+                if (currentEvent >= evaluated.Events.Count)
+                    currentEvent = Math.Max(0, evaluated.Events.Count - 1);
+                var firstEvent = CurrentStructuredEvent;
+                captures.ItemsSource = firstEvent?.Tokens.Select(t => new StructuredCaptureItem(t)).ToArray() ?? [];
+                UpdateEventNavigator(evaluated.Events.Count);
+                string structuredStatus = evaluated.Events.Count > 1 && firstEvent is not null
+                    ? $"Event {currentEvent + 1} of {evaluated.Events.Count} · {firstEvent.Tokens.Count(t => t.Found)}/{firstEvent.Tokens.Count} tokens extracted. Use Previous/Next event, or Test log file… to check all events at once."
+                    : evaluated.Status;
+                SetStatus(structuredStatus, !evaluated.Success || configError.Length > 0 ? "error" : "ok");
+                var diag = new StringBuilder($"Mode: connector {family} parser preview.\n");
+                if (family == "Database")
+                    diag.AppendLine("Offline simulation: sample rows from Message (JSON, CSV with header, or key=value) are evaluated without a JDBC connection.");
+                if (configError.Length > 0)
+                    diag.AppendLine(configError);
+                if (evaluated.Error is not null)
+                    diag.AppendLine($"{family} error: {evaluated.Error}");
+                if (doc is not null)
+                {
+                    var inspection = ParserInspection.Inspect(source, inspectionName);
+                    if (inspection.Diagnostics.Count > 0)
+                        diag.AppendLine(string.Join("\n", inspection.Diagnostics));
+                    if (!IsPatternSynced(doc, family, pattern))
+                        diag.AppendLine("The working setting differs from the configuration. Synchronize before file testing.");
+                    string sevToken = doc.Get("event.deviceSeverity");
+                    var sevMatch = firstEvent?.Tokens.FirstOrDefault(t => t.Found && t.Name == sevToken && t.Value is not null);
+                    if (sevMatch is not null)
+                        try
+                        {
+                            diag.AppendLine(AdvancedConfiguration.PreviewSeverity(doc, sevMatch.Value!));
+                        }
+                        catch (FormatException ex) { diag.AppendLine(ex.Message); }
+                }
+                diag.AppendLine($"Discovered {family} fields/leaves: {leaves.Count}.");
+                report.Text = diag.ToString();
+                PaintStructured();
+                if (switchTab && tabs.SelectedIndex == 0)
+                    tabs.SelectedIndex = !evaluated.Success || configError.Length > 0 ? 3 : 2;
+                return;
+            }
             DebugResult analyzed;
             ElementDebugResult elementDebug;
             try
@@ -213,6 +746,11 @@ internal sealed class MainWindow : Window
             if (closing || current != revision || cancellation.IsCancellationRequested)
                 return;
             result = analyzed;
+            UpdateEventNavigator(0);
+            jsonResult = null;
+            jsonLeaves = [];
+            structuredResult = null;
+            structuredLeaves = [];
             elementResults = elementDebug.Elements;
             elementPreview = elementDebug;
             selectingElement = true;
@@ -221,301 +759,76 @@ internal sealed class MainWindow : Window
                 elements.ItemsSource = elementResults.Select(e => $"[{e.Start}..{e.Start + e.Length})  {e.Expression}  → " + (e.Captures.Count == 0 ? "no capture" : string.Join(", ", e.Captures.Take(12).Select(c => $"text[{c.Index}..{c.Index + c.Length})")))).ToArray();
             }
             finally { selectingElement = false; }
-            groups = RegexGroupMap.Build(pattern);
-            PropertiesDocument? doc = null;
+            groups = RegexGroupMap.Build(pattern, options);
+            PropertiesDocument? regexDoc = null;
             string diagnostics = "Engine: .NET, not Java. Debug shows captures, not backtracking. Positions are UTF-16 indices.\nPreview switches are not saved to the parser.\n";
             try
             {
-                doc = new(source);
+                regexDoc = new(source);
             }
             catch (FormatException ex) { diagnostics += ex.Message + "\n"; }
-            captures.ItemsSource = analyzed.Rows.Select(row => new CaptureItem(row, row.Group > 0 ? doc?.Get($"token[{row.Group - 1}].name") ?? "" : "Entire match")).ToArray();
-            status.Text = analyzed.Status + $" ({analyzed.Milliseconds:F1} ms)";
-            if (elementDebug.IsPartial)
-                status.Text = elementDebug.Summary;
+            captures.ItemsSource = analyzed.Rows.Select(row => new CaptureItem(row, row.Group > 0 ? regexDoc?.Get($"token[{row.Group - 1}].name") ?? "" : "Entire match")).ToArray();
+            SetStatus(elementDebug.IsPartial ? elementDebug.Summary : analyzed.Status + $" ({analyzed.Milliseconds:F1} ms)",
+                analyzed.Error is not null ? "error" : analyzed.Matches.Count > 0 ? "ok" : "warn");
             if (analyzed.Error is not null)
                 diagnostics += analyzed.Error + $"\nRegex error position: {analyzed.ErrorOffset}\n";
-            if (doc is not null)
+            if (regexDoc is not null)
             {
-                diagnostics += string.Join("\n", ParserInspection.Inspect(source, path).Diagnostics) + "\n";
-                if (doc.Get("regex") != pattern)
+                diagnostics += string.Join("\n", ParserInspection.Inspect(source, inspectionName).Diagnostics) + "\n";
+                if (regexDoc.Get("regex") != pattern)
                     diagnostics += "The working regex differs from the configuration. Synchronize before file testing.\n";
                 int count = analyzed.Rows.Where(r => r.Match == 1 && r.Group > 0).Select(r => r.Group).Distinct().Count();
-                if (analyzed.Matches.Count > 0 && doc.Get("token.count") != count.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                if (analyzed.Matches.Count > 0 && regexDoc.Get("token.count") != count.ToString(System.Globalization.CultureInfo.InvariantCulture))
                     diagnostics += "token.count differs from the number of capture groups.\n";
-                var severity = analyzed.Rows.LastOrDefault(r => r.Match == 1 && r.Group > 0 && r.Success && doc.Get($"token[{r.Group - 1}].name") == doc.Get("event.deviceSeverity"));
+                var severity = analyzed.Rows.LastOrDefault(r => r.Match == 1 && r.Group > 0 && r.Success && regexDoc.Get($"token[{r.Group - 1}].name") == regexDoc.Get("event.deviceSeverity"));
                 if (severity is not null)
                     try
                     {
-                        diagnostics += AdvancedConfiguration.PreviewSeverity(doc, severity.Value) + "\n";
+                        diagnostics += AdvancedConfiguration.PreviewSeverity(regexDoc, severity.Value) + "\n";
                     }
                     catch (FormatException ex) { diagnostics += ex.Message + "\n"; }
             }
-            report.Text = diagnostics;
-            report.Text += "\nElement debugger: " + elementDebug.Status;
+            report.Text = diagnostics + "\nElement debugger: " + elementDebug.Status;
             Paint();
+            if (switchTab && tabs.SelectedIndex == 0)
+                tabs.SelectedIndex = analyzed.Error is not null ? 3 : 2;
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { if (!closing && current == revision) { status.Text = ex.Message; result = null; elementPreview = null; Paint(); } }
+        catch (Exception ex) { if (!closing && current == revision) { SetStatus(ex.Message, "error"); result = null; jsonResult = null; structuredResult = null; elementPreview = null; Paint(); if (switchTab && tabs.SelectedIndex == 0) tabs.SelectedIndex = 3; } }
     }
-    private void Paint(DebugRow? selected = null, int? group = null)
+    private JsonEventResult? CurrentJsonEvent =>
+        jsonResult is { Events.Count: > 0 } r ? r.Events[Math.Clamp(currentEvent, 0, r.Events.Count - 1)] : null;
+    private StructuredEventResult? CurrentStructuredEvent =>
+        structuredResult is { Events.Count: > 0 } r ? r.Events[Math.Clamp(currentEvent, 0, r.Events.Count - 1)] : null;
+    private void UpdateEventNavigator(int count)
     {
-        if (elementPreview is { IsPartial: true, PartialSpan: { } span })
-        {
-            painter.Paint(Message, [new Highlight(span.Index, span.Length, 1)]);
-            return;
-        }
-        painter.Paint(Message, result?.Rows.Where(r => r.Success).Select(r => new Highlight(r.Index, r.Length, r.Group == 0 ? 4 : r.Group - 1, r == selected || r.Group == group)) ?? []);
-        if (selected is { Success: true, Index: >= 0 })
-        {
-            Message.Select(selected.Index, selected.Length);
-            Message.ScrollToLine(Message.Document.GetLineByOffset(selected.Index).LineNumber);
-        }
+        eventNavigator.IsVisible = count > 1;
+        eventCounter.Text = count > 1 ? $"Event {currentEvent + 1} / {count}" : "";
+        previousEventButton.IsEnabled = currentEvent > 0;
+        nextEventButton.IsEnabled = currentEvent < count - 1;
     }
-    private void HighlightGroup()
+    private async Task MoveEventAsync(int direction)
     {
-        if (selectingElement)
+        int count = jsonResult?.Events.Count ?? structuredResult?.Events.Count ?? 0;
+        if (count <= 1)
             return;
-        if ((tabs.SelectedIndex == 1 || elementPreview?.IsPartial == true) && elementResults.Count > 0)
-        {
-            int caret = Pattern.CaretOffset;
-            var selectedElement = elementResults.Where(e => e.Start <= caret && caret < e.Start + e.Length).OrderBy(e => e.Length).FirstOrDefault();
-            if (selectedElement is not null)
-            {
-                selectingElement = true;
-                try
-                {
-                    elements.SelectedIndex = elementResults.ToList().IndexOf(selectedElement);
-                }
-                finally { selectingElement = false; }
-                SelectElement(selectRegex: false);
-            }
+        int target = Math.Clamp(currentEvent + direction, 0, count - 1);
+        if (target == currentEvent)
             return;
-        }
-        if (result is null)
-            return;
-        int position = Pattern.CaretOffset;
-        var group = RegexGroupMap.At(groups, position);
-        Paint(group: group?.Number);
-        if (group is null)
-            return;
-        var rows = result.Rows.Where(r => r.Group == group.Number && r.Success).ToArray();
-        status.Text = rows.Length == 0 ? $"Group {group.Number}: no capture." : $"Group {group.Number}: {rows.Length} captures; " + string.Join(", ", rows.Take(12).Select(r => $"position {r.Index}, length {r.Length}"));
-    }
-    private void MoveCapture(int delta)
-    {
-        int count = captures.ItemCount;
-        if (count > 0)
-            captures.SelectedIndex = Math.Clamp(captures.SelectedIndex + delta, 0, count - 1);
-    }
-    internal void WritePattern()
-    {
-        var doc = new PropertiesDocument(Source.Text);
-        doc.Set("regex", Pattern.Text);
-        Ui.Replace(Source, doc.Source);
-    }
-    private async Task ReadPatternAsync()
-    {
-        var doc = new PropertiesDocument(Source.Text);
-        if (!doc.Values.ContainsKey("regex"))
-            throw new FormatException("The regex property is missing.");
-        if (Pattern.Text != doc.Get("regex") && await Ui.Ask(this, "Replace regex", "Replace the working expression with the configuration value?", "Replace", "Cancel") != "Replace")
-            return;
-        Ui.Replace(Pattern, doc.Get("regex"));
-        trim.IsChecked = doc.Get("trim.message") == "true";
-    }
-    private async Task<bool> SynchronizeAsync()
-    {
-        if (new PropertiesDocument(Source.Text).Get("regex") == Pattern.Text)
-            return true;
-        var choice = await Ui.Ask(this, "Synchronize regex", "The working regex differs from the configuration. Which value should this action use?", "Write working regex", "Use configuration", "Cancel");
-        if (choice == "Write working regex")
-            WritePattern();
-        return choice is "Write working regex" or "Use configuration";
-    }
-    private async Task<bool> ConfirmDiscardAsync()
-    {
-        if (!IsDirty)
-            return true;
-        var answer = await Ui.Ask(this, "Unsaved changes", "Save your parser changes before continuing?", "Save", "Discard", "Cancel");
-        if (answer == "Discard")
-            return true;
-        if (answer != "Save")
-            return false;
-        bool saved = false;
-        await Ui.Guard(this, async () => saved = await SaveAsync(false));
-        return saved;
-    }
-    private static FilePickerFileType PropertiesType => new("FlexConnector parser") { Patterns = ["*.properties"] };
-    private async Task OpenAsync()
-    {
-        if (!await ConfirmDiscardAsync())
-            return;
-        var files = await StorageProvider.OpenFilePickerAsync(new()
-        {
-            Title = "Open parser",
-            FileTypeFilter = [PropertiesType, FilePickerFileTypes.All]
-        });
-        if (files.Count == 0)
-            return;
-        string file = files[0].TryGetLocalPath() ?? throw new IOException("Select a local file.");
-        if (new FileInfo(file).Length > 8 * 1024 * 1024)
-            throw new IOException("Parser files are limited to 8 MB.");
-        var doc = PropertiesDocument.Load(file);
-        if (!ParserInspection.Inspect(doc.Source, file).Supported)
-        {
-            await new EventPreviewDialog(doc.Source, Message.Text, Path.GetDirectoryName(file), file).ShowDialog(this);
-            return;
-        }
-        loading = true;
-        try
-        {
-            Ui.Reset(Source, doc.Source);
-            Ui.Reset(Pattern, doc.Get("regex"));
-            trim.IsChecked = doc.Get("trim.message") == "true";
-            path = file;
-            savedSource = Source.Text;
-            savedPattern = Pattern.Text;
-        }
-        finally { loading = false; }
-        UpdateTitle();
+        currentEvent = target;
+        scrollToEvent = true;
         await AnalyzeAsync();
-    }
-    private async Task<bool> SaveAsync(bool saveAs)
-    {
-        if (!await SynchronizeAsync())
-            return false;
-        string? target = path;
-        if (saveAs || target is null)
-        {
-            var file = await StorageProvider.SaveFilePickerAsync(new()
-            {
-                Title = "Save parser",
-                SuggestedFileName = Path.GetFileName(path) ?? "parser.sdkrfilereader.properties",
-                DefaultExtension = "properties",
-                FileTypeChoices = [PropertiesType]
-            });
-            if (file is null)
-                return false;
-            target = file.TryGetLocalPath() ?? throw new IOException("Select a local file.");
-        }
-        new PropertiesDocument(Source.Text).Save(target);
-        path = target;
-        savedSource = Source.Text;
-        savedPattern = Pattern.Text;
-        UpdateTitle();
-        status.Text = "Saved " + path;
-        return true;
-    }
-    private async Task LoadMessageAsync()
-    {
-        var files = await StorageProvider.OpenFilePickerAsync(new()
-        {
-            Title = "Load message",
-            FileTypeFilter = [FilePickerFileTypes.All]
-        });
-        if (files.Count == 0)
-            return;
-        await using var stream = await files[0].OpenReadAsync();
-        if (stream.Length > 1024 * 1024)
-            throw new IOException("Message file is too large (maximum 1 MB). Use log file testing.");
-        using var reader = new StreamReader(stream);
-        Ui.Replace(Message, await reader.ReadToEndAsync());
-    }
-    private async Task EditTokensAsync()
-    {
-        string? updated = await new TokensDialog(Source.Text, Pattern.Text, Message.Text, Options, entire.IsChecked == true, trim.IsChecked == true, (int)(timeout.Value ?? 250)).ShowDialog<string?>(this);
-        if (updated is not null)
-            Ui.Replace(Source, updated);
-    }
-    private async Task EditSubmessagesAsync()
-    {
-        if (!await SynchronizeAsync())
-            return;
-        string? updated = await new SubmessagesDialog(Source.Text, Message.Text).ShowDialog<string?>(this);
-        if (updated is not null)
-            Ui.Replace(Source, updated);
-    }
-    private async Task EditMappingAsync()
-    {
-        string? updated = await new MappingDialog(Source.Text, Message.Text, Pattern.Text, Options, entire.IsChecked == true, trim.IsChecked == true, (int)(timeout.Value ?? 250)).ShowDialog<string?>(this);
-        if (updated is not null)
-            Ui.Replace(Source, updated);
-    }
-    private async Task EditCategoryMapsAsync()
-    {
-        if (!await SynchronizeAsync())
-            return;
-        if (path is null && !await SaveAsync(false))
-            return;
-        string? updated = await new CategoryMapDialog(Source.Text, Path.GetDirectoryName(path!)!).ShowDialog<string?>(this);
-        if (updated is not null)
-            Ui.Replace(Source, updated);
-    }
-    private async Task SuggestAsync()
-    {
-        string? proposal = await new SuggestParserDialog(Message.Text).ShowDialog<string?>(this);
-        if (proposal is null)
-            return;
-        if (await Ui.Ask(this, "Use proposed parser", "Replace the working configuration and regex with the generated draft? Your file is unchanged until Save.", "Replace", "Cancel") != "Replace")
-            return;
-        Ui.Replace(Source, proposal);
-        Ui.Replace(Pattern, new PropertiesDocument(proposal).Get("regex"));
-    }
-    private void MoveElement(int direction)
-    {
-        tabs.SelectedIndex = 1;
-        if (elementResults.Count == 0)
-        {
-            status.Text = "No element preview. Run F5 and check Diagnostics for unsupported syntax or errors.";
-            return;
-        }
-        elements.SelectedIndex = Math.Clamp(elements.SelectedIndex < 0 ? 0 : elements.SelectedIndex + direction, 0, elementResults.Count - 1);
-        elements.ScrollIntoView(elements.SelectedItem!);
-    }
-    private void SelectElement(bool selectRegex = true)
-    {
-        if (selectingElement || elements.SelectedIndex < 0 || elements.SelectedIndex >= elementResults.Count)
-            return;
-        var element = elementResults[elements.SelectedIndex];
-        selectingElement = true;
-        try
-        {
-            // Caret-driven highlighting must never turn typed text into a replacement selection.
-            if (selectRegex)
-                Pattern.Select(element.Start, element.Length);
-        }
-        finally { selectingElement = false; }
-        painter.Paint(Message, element.Captures.Select(s => new Highlight(s.Index, s.Length, 0, true)));
-        if (element.Captures.FirstOrDefault() is { } first)
-        {
-            Message.Select(first.Index, first.Length);
-            Message.ScrollToLine(Message.Document.GetLineByOffset(first.Index).LineNumber);
-        }
-        else
-            Message.Select(0, 0);
-        status.Text = (elementPreview?.IsPartial == true ? "PARTIAL · full match failed · " : "") + $"Element {elements.SelectedIndex + 1}/{elementResults.Count}: {element.Expression} — " + (element.Captures.Count == 0 ? "no capture in this preview" : $"{element.Captures.Count} capture(s); first position {element.Captures[0].Index}, length {element.Captures[0].Length}. Zero length means an assertion or empty match.");
-    }
-    private async Task EditAdvancedAsync()
-    {
-        string? updated = await new AdvancedDialog(Source.Text).ShowDialog<string?>(this);
-        if (updated is not null)
-            Ui.Replace(Source, updated);
-    }
-    private async Task OpenBatchAsync()
-    {
-        if (!await SynchronizeAsync())
-            return;
-        var batch = new BatchWindow(Source.Text, path is null ? null : Path.GetDirectoryName(path));
-        await batch.ShowDialog(this);
-        if (batch.ConfigurationSource != Source.Text)
-        {
-            Ui.Replace(Source, batch.ConfigurationSource);
-            Ui.Replace(Pattern, new PropertiesDocument(batch.ConfigurationSource).Get("regex"));
-        }
     }
     private sealed record CaptureItem(DebugRow Row, string Token)
     {
         public override string ToString() => $"Match {Row.Match} · group {Row.Group} ({Token}) · capture {Row.Capture} · @{Row.Index} +{Row.Length} · {(Row.Success ? Row.Value.Length == 0 ? "(empty capture)" : Row.Value[..Math.Min(500, Row.Value.Length)] : "— no capture")}";
+    }
+    private sealed record JsonCaptureItem(JsonExtractedToken Token)
+    {
+        public override string ToString() => $"Token[{Token.Index}] · {Token.Name} ({Token.Location}) · {(Token.Found ? Token.Value is null ? "(null)" : Token.Value.Length == 0 ? "(empty)" : Token.Value[..Math.Min(500, Token.Value.Length)] : "— not found")}";
+    }
+    private sealed record StructuredCaptureItem(StructuredExtractedToken Token)
+    {
+        public override string ToString() => $"Token[{Token.Index}] · {Token.Name} ({Token.Selector}) · {(Token.Found ? Token.Value is null ? "(null)" : Token.Value.Length == 0 ? "(empty)" : Token.Value[..Math.Min(500, Token.Value.Length)] : "— not found")}";
     }
 }

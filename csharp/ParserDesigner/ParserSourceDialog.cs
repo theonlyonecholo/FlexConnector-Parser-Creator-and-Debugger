@@ -26,7 +26,7 @@ internal sealed class ParserSourceDialog : Form
             ScrollBars = ScrollBars.Both,
             Dock = DockStyle.Fill,
             MaxLength = 0,
-            Font = new Font("Consolas", 10)
+            Font = Theme.MonoFont
         };
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 48, Padding = new Padding(8) };
         var apply = new Button { Text = "Apply and retest logs", AutoSize = true };

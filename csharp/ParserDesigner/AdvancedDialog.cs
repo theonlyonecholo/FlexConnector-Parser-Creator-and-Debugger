@@ -16,7 +16,7 @@ internal sealed class AdvancedDialog : Form
         ScrollBars = ScrollBars.Both,
         WordWrap = false,
         Dock = DockStyle.Fill,
-        Font = new Font("Consolas", 10),
+        Font = Theme.MonoFont,
         MaxLength = 0
     };
     private readonly ComboBox type = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
@@ -65,8 +65,9 @@ internal sealed class AdvancedDialog : Form
         };
         severityPage.Controls.Add(form);
         severityPage.Controls.Add(help);
-        foreach (var kv in doc.Values.Where(kv => AdvancedConfiguration.IsProcessorKey(kv.Key)))
-            processors.AppendText(PropertiesDocument.Escape(kv.Key) + "=" + PropertiesDocument.Escape(kv.Value) + Environment.NewLine);
+        var extraDoc = new PropertiesDocument(source);
+        extraDoc.RemoveWhere(key => !AdvancedConfiguration.IsProcessorKey(key));
+        processors.Text = extraDoc.Source;
         var tools = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 72, Padding = new Padding(5) };
         type.Items.AddRange(AdvancedConfiguration.ProcessorTypes);
         type.SelectedItem = "regex";
@@ -75,7 +76,7 @@ internal sealed class AdvancedDialog : Form
         add.Click += (_, _) => Guard(() =>
         {
             int index = AdvancedConfiguration.ValidateProcessors(new(processors.Text));
-            processors.AppendText(AdvancedConfiguration.ProcessorTemplate(type.Text, index));
+            processors.Text = PropertiesDocument.JoinSources(processors.Text, AdvancedConfiguration.ProcessorTemplate(type.Text, index));
         });
         tools.Controls.Add(add);
         tools.SetFlowBreak(add, true);
@@ -96,7 +97,7 @@ internal sealed class AdvancedDialog : Form
         Controls.Add(tabs);
         Controls.Add(bottom);
         Theme.Apply(this);
-        HelpUi.Describe(deviceSeverity, "severity", "Original severity source: a direct token name, such as Status. The preview does not execute ArcSight expressions.");
+        HelpUi.Describe(deviceSeverity, "severity", "Original severity source: a direct token name, such as Status. The preview does not execute connector expressions.");
         foreach (var rule in rules)
             HelpUi.Describe(rule.Value, "severity", "Values for " + rule.Key + ": a list such as OPEN,CLOSE or an inclusive range such as 400..599. Empty rules are removed.");
         HelpUi.Describe(type, "processors", "The downstream parser or mapping type used by Add template to create a configuration block.");

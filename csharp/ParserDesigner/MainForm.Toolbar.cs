@@ -6,7 +6,7 @@ internal sealed partial class MainForm
     /// <summary>Builds the command groups in parser authoring order.</summary>
     private ToolStrip CreateToolbar()
     {
-        var files = new ToolStrip { Name = "MainToolbar", Dock = DockStyle.Fill, GripStyle = ToolStripGripStyle.Hidden, CanOverflow = true, Padding = new Padding(0, 2, 0, 2), RenderMode = ToolStripRenderMode.System, Font = new Font("Segoe UI", 10) };
+        var files = new ToolStrip { Name = "MainToolbar", Dock = DockStyle.Fill, GripStyle = ToolStripGripStyle.Hidden, CanOverflow = true, Padding = new Padding(0, 2, 0, 2), RenderMode = ToolStripRenderMode.System, Font = Theme.UiFont };
         ToolStripDropDownButton Menu(string title)
         {
             var menu = new ToolStripDropDownButton(title) { AutoToolTip = false };

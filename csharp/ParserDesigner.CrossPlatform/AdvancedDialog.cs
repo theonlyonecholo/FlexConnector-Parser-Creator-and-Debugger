@@ -18,7 +18,7 @@ internal sealed class AdvancedDialog : Window
         severity.Children.Add(Ui.Label("Empty rules are removed. Overlaps are reported as ambiguous; text comparison is exact."));
         var extraDoc = new PropertiesDocument(source);
         extraDoc.RemoveWhere(key => !AdvancedConfiguration.IsProcessorKey(key));
-        var processors = Ui.Editor(extraDoc.Source);
+        var processors = Ui.PropertiesEditor(extraDoc.Source);
         Ui.Tip(processors, "extraprocessor[n].* blocks. Indices start at zero without gaps. Linked files are not executed or checked for existence.");
         var types = new ComboBox { ItemsSource = AdvancedConfiguration.ProcessorTypes, SelectedIndex = 0 };
         var template = Ui.AsyncButton("Add template", () => Ui.Guard(this, () =>
@@ -29,11 +29,13 @@ internal sealed class AdvancedDialog : Window
         }));
         var tabs = new TabControl
         {
-            ItemsSource = new[] {
-            new TabItem { Header = "Severity mapping", Content = severity },
-            new TabItem { Header = "Extra processors", Content = Ui.Rows("Auto,*", Ui.Bar(types, template, Ui.Help(this, "processors")), processors) }
-        }
+            ItemsSource = new[]
+            {
+                new TabItem { Header = "Severity mapping", Content = new ScrollViewer { Content = severity } },
+                new TabItem { Header = "Extra processors", Content = Ui.Rows("Auto,*", Ui.Bar(types, template), processors) }
+            }
         };
+        string CurrentTopic() => tabs.SelectedIndex == 1 ? "processors" : "severity";
         Content = new Border
         {
             Padding = new Thickness(18),
@@ -42,8 +44,8 @@ internal sealed class AdvancedDialog : Window
             {
                 Close(AdvancedConfiguration.Apply(source, token.Text ?? "", rules.ToDictionary(kv => kv.Key, kv => kv.Value.Text ?? ""), processors.Text));
                 return Task.CompletedTask;
-            })), Ui.Button("Cancel", () => Close()), Ui.Help(this, "severity")))
+            })), Ui.Button("Cancel", () => Close()), Ui.Help(this, CurrentTopic)))
         };
-        Ui.HelpKey(this, "severity");
+        Ui.HelpKey(this, CurrentTopic);
     }
 }

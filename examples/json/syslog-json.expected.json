@@ -1,0 +1,21 @@
+{
+  "Version": 1,
+  "Cases": [
+    {
+      "Name": "Syslog wrapped JSON auth success",
+      "Log": "<134>2026-10-20T12:00:00Z gateway01 authd: {\"eventId\":\"AUTH_OK\",\"user\":\"alice\",\"src\":\"192.0.2.55\",\"detail\":\"MFA verified\"}",
+      "Fields": {
+        "event.deviceHostName": "gateway01",
+        "event.deviceProduct": "authd",
+        "event.deviceEventClassId": "AUTH_OK",
+        "event.sourceUserName": "alice",
+        "event.sourceAddress": "192.0.2.55",
+        "event.name": "App AUTH_OK",
+        "event.deviceCustomString1": "MFA verified"
+      },
+      "AbsentFields": [
+        "event.message"
+      ]
+    }
+  ]
+}

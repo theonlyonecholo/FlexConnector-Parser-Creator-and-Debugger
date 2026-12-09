@@ -34,10 +34,10 @@ internal sealed class CategoryCatalogDialog : Window
         {
             Padding = new Thickness(16),
             Child = Ui.Rows("Auto,Auto,*,Auto,Auto",
-                Ui.Label("Local vocabulary shared by all parsers. Starter values are examples, not the full ArcSight taxonomy.\nConfirm custom paths against your deployed ArcSight categorizer/AUP. Dictionary edits do not modify existing CSV rows."),
+                Ui.Label("Local vocabulary shared by all parsers. Starter values are examples, not the full connector taxonomy.\nConfirm custom paths against your deployed connector categorizer/AUP. Dictionary edits do not modify existing CSV rows."),
                 search, list,
                 Ui.Stack(field, path, description),
-                Ui.Bar(Ui.Button("New", () => { selected = null; path.Text = ""; description.Text = ""; }),
+                Ui.Bar(Ui.Button("New", () => { selected = null; list.SelectedItem = null; path.Text = ""; description.Text = ""; }),
                     Ui.AsyncButton("Add / update", () => Ui.Guard(this, () =>
                     {
                         var updated = values.Where(v => v != selected).Append(new CategoryValue((string)field.SelectedItem!, path.Text ?? "", description.Text ?? "")).ToList();
@@ -49,17 +49,27 @@ internal sealed class CategoryCatalogDialog : Window
                         Refresh();
                         return Task.CompletedTask;
                     })),
-                    Ui.Button("Remove", () => { if (selected is not null) values.Remove(selected); selected = null; Refresh(); }),
+                    Ui.Button("Remove", () =>
+                    {
+                        if (selected is null)
+                            return;
+                        values.Remove(selected);
+                        selected = null;
+                        path.Text = "";
+                        description.Text = "";
+                        Refresh();
+                    }),
                     Ui.AsyncButton("Save dictionary", () => Ui.Guard(this, () =>
                     {
-                        if (selected is null && !string.IsNullOrEmpty(path.Text) ||
+                        if (selected is null && (!string.IsNullOrEmpty(path.Text) || !string.IsNullOrEmpty(description.Text)) ||
                             selected is not null && (selected.Field != (string)field.SelectedItem! || selected.Value != path.Text || selected.Description != description.Text))
                             throw new FormatException("Add or clear the unfinished entry first.");
                         store.Save(values);
                         Close();
                         return Task.CompletedTask;
-                    })), Ui.Button("Cancel", () => Close())))
+                    })), Ui.Button("Cancel", () => Close()), Ui.Help(this, "mapping")))
         };
+        Ui.HelpKey(this, "mapping");
         Refresh();
     }
     private sealed record Item(CategoryValue Value)

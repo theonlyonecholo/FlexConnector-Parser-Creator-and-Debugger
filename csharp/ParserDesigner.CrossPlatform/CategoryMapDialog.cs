@@ -20,14 +20,14 @@ internal sealed class CategoryMapDialog : Window
     private readonly string source, root;
     private string? openedPath;
     private string[]? selected;
+    private bool reverting;
     private bool DraftDirty => selected is null ? cells.Prepend(id).Any(c => !string.IsNullOrEmpty(c.Text)) : !selected.SequenceEqual(cells.Prepend(id).Select(c => c.Text ?? ""));
 
     public CategoryMapDialog(string source, string root, CategoryCatalog? catalog = null)
     {
         this.source = source;
         this.root = Path.GetFullPath(root);
-        this.catalog = catalog ?? new CategoryCatalog(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ArcSightParserDesigner", "categories.json"));
+        this.catalog = catalog ?? new CategoryCatalog(Ui.LocalDataPath("categories.json"));
         Ui.Setup(this, "Category maps", 1100, 800);
         var form = new StackPanel { Spacing = 6 };
         form.Children.Add(Ui.Label("Event class ID (event.deviceEventClassId)"));
@@ -37,17 +37,32 @@ internal sealed class CategoryMapDialog : Window
             int index = i;
             form.Children.Add(Ui.Label(CategoryMap.Fields[i]));
             form.Children.Add(Ui.Columns("*,*", cells[i], choices[i]));
-            choices[i].SelectionChanged += (_, _) => { if (choices[index].SelectedItem is CategoryValueItem v) cells[index].Text = v.Value.Value; };
+            choices[i].SelectionChanged += (_, _) =>
+            {
+                if (choices[index].SelectedItem is CategoryValueItem v)
+                {
+                    cells[index].Text = v.Value.Value;
+                    choices[index].SelectedItem = null;
+                }
+            };
         }
         search.PlaceholderText = "Search IDs and categories…";
         search.TextChanged += (_, _) => Refresh();
         list.SelectionChanged += (_, _) =>
         {
-            if (list.SelectedItem is not RowItem item)
+            if (reverting || list.SelectedItem is not RowItem item)
                 return;
             if (DraftDirty)
             {
                 status.Text = "Add / update or clear your draft before selecting another row.";
+                reverting = true;
+                try
+                {
+                    list.SelectedItem = selected is null
+                        ? null
+                        : (list.ItemsSource as IEnumerable<RowItem>)?.FirstOrDefault(r => ReferenceEquals(r.Row, selected));
+                }
+                finally { reverting = false; }
                 return;
             }
             selected = item.Row;
@@ -58,13 +73,27 @@ internal sealed class CategoryMapDialog : Window
         void Clear()
         {
             selected = null;
+            reverting = true;
+            try
+            {
+                list.SelectedItem = null;
+            }
+            finally { reverting = false; }
             id.Text = "";
             foreach (var cell in cells)
                 cell.Text = "";
+            foreach (var choice in choices)
+                choice.SelectedItem = null;
         }
-        void Describe() => status.Text = mode.SelectedIndex == 0
-            ? "Save inside the parser directory. Adds a UTF-8, case-insensitive map processor; category setters overwrite existing values. Deploy CSV under user/agent/aup/fcp/ using the configured relative path."
-            : "Local preview reads categorizer/<vendor>/<product>.csv beside the parser. Vendor/product are lowercased; punctuation becomes _. Already categorized events are skipped. Deploy under user/agent/aup/acp/categorizer/current/ (check your connector version).";
+        void Describe()
+        {
+            bool native = mode.SelectedIndex == 1;
+            vendor.IsEnabled = native;
+            product.IsEnabled = native;
+            status.Text = !native
+                ? "Save inside the parser directory. Adds a UTF-8, case-insensitive map processor; category setters overwrite existing values. Deploy CSV under user/agent/aup/fcp/ using the configured relative path."
+                : "Local preview reads categorizer/<vendor>/<product>.csv beside the parser. Vendor/product are lowercased; punctuation becomes _. Already categorized events are skipped. Deploy under user/agent/aup/acp/categorizer/current/ (check your connector version).";
+        }
         mode.SelectionChanged += (_, _) => Describe();
         Content = new Border
         {
@@ -87,9 +116,17 @@ internal sealed class CategoryMapDialog : Window
                     Refresh();
                     return Task.CompletedTask;
                 })),
-                Ui.Button("Remove row", () => { if (selected is not null) map.Rows.Remove(selected); Clear(); Refresh(); }),
-                Ui.AsyncButton("Save map and apply", () => Ui.Guard(this, SaveAsync)), Ui.Button("Cancel", () => Close())))
+                Ui.Button("Remove row", () =>
+                {
+                    if (selected is null)
+                        return;
+                    map.Rows.Remove(selected);
+                    Clear();
+                    Refresh();
+                }),
+                Ui.AsyncButton("Save map and apply", () => Ui.Guard(this, SaveAsync)), Ui.Button("Cancel", () => Close()), Ui.Help(this, "mapping")))
         };
+        Ui.HelpKey(this, "mapping");
         LoadDictionary();
         Describe();
     }
@@ -112,9 +149,13 @@ internal sealed class CategoryMapDialog : Window
         if (files.Count == 0)
             return;
         string file = files[0].TryGetLocalPath() ?? throw new IOException("Select a local file.");
-        if (new FileInfo(file).Length > 4 * 1024 * 1024)
-            throw new FormatException("Map exceeds 4 MB.");
-        map = CategoryMap.Parse(File.ReadAllText(file, new System.Text.UTF8Encoding(false, true)));
+        var parsed = await Task.Run(() =>
+        {
+            if (new FileInfo(file).Length > 4 * 1024 * 1024)
+                throw new FormatException("Map exceeds 4 MB.");
+            return CategoryMap.Parse(File.ReadAllText(file, new System.Text.UTF8Encoding(false, true)));
+        });
+        map = parsed;
         openedPath = file;
         selected = null;
         id.Text = "";
@@ -154,14 +195,19 @@ internal sealed class CategoryMapDialog : Window
                 throw new FormatException("The categorizer directory is reserved for native maps. Save processor maps elsewhere inside the parser directory.");
             updated = CategoryMap.Attach(source, relative);
         }
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        string temporary = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
+        await Task.Run(() =>
         {
-            File.WriteAllText(temporary, csv, new System.Text.UTF8Encoding(false));
-            File.Move(temporary, target, true);
-        }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+            string? directory = Path.GetDirectoryName(target);
+            if (!string.IsNullOrEmpty(directory))
+                Directory.CreateDirectory(directory);
+            string temporary = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(temporary, csv, new System.Text.UTF8Encoding(false));
+                File.Move(temporary, target, true);
+            }
+            finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        });
         Close(updated);
     }
     private sealed record RowItem(string[] Row)

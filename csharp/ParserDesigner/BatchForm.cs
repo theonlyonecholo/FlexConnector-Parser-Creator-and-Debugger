@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using ParserCore;
 
 namespace ParserDesigner;
@@ -14,7 +15,7 @@ internal sealed class BatchForm : Form
     private ParserResult?[] results = [];
     private readonly DataGridView list = Grid();
     private readonly DataGridView captures = Grid();
-    private readonly RichTextBox message = new() { Dock = DockStyle.Fill, ReadOnly = true, DetectUrls = false, WordWrap = false, Font = new Font("Consolas", 11) };
+    private readonly RichTextBox message = new() { Dock = DockStyle.Fill, ReadOnly = true, DetectUrls = false, WordWrap = false, Font = Theme.MonoLargeFont };
     private readonly TextBox description = new() { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical };
     private readonly Label summary = new() { Dock = DockStyle.Fill, Padding = new Padding(10), Text = "Open a log file. One line = one event, including empty lines." };
     private readonly ComboBox filter = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 175 };
@@ -26,7 +27,8 @@ internal sealed class BatchForm : Form
     private readonly SemaphoreSlim detailWorker = new(1);
     private CancellationTokenSource? batchCancellation, detailCancellation;
     private ParserResult? selectedResult;
-    private bool closing, refreshing;
+    private Dictionary<(string Stage, string Name), Color> captureColors = [];
+    private bool closing, refreshing, populatingCaptures;
     private int detailVersion;
 
     private static DataGridView Grid() => new()
@@ -118,7 +120,7 @@ internal sealed class BatchForm : Form
             captures.Columns.Add(column, column);
         foreach (DataGridViewColumn column in captures.Columns)
             column.SortMode = DataGridViewColumnSortMode.NotSortable;
-        captures.SelectionChanged += (_, _) => PaintSelection();
+        captures.SelectionChanged += (_, _) => { if (!populatingCaptures) PaintSelection(); };
         detail.Controls.Add(captures, 0, 2);
         detail.Controls.Add(description, 0, 3);
         split.Panel2.Controls.Add(detail);
@@ -130,7 +132,7 @@ internal sealed class BatchForm : Form
         HelpUi.Describe(list, "batch", "Each row is one log. Click to see captures, the message ID and the selected submessage/pattern.");
         HelpUi.Describe(message, "batch", "The original selected log; colors match tokens and fields in the table.");
         HelpUi.Describe(captures, "batch", "Captured token and field ranges. Click a row to highlight it.");
-        HelpUi.Describe(description, "batch", "The result explanation and the order of attempted patterns. A regex match does not validate ArcSight transformations.");
+        HelpUi.Describe(description, "batch", "The result explanation and the order of attempted patterns. A regex match does not validate connector transformations.");
         HelpUi.Describe(progress, "batch", "Number of completed tests; stopping leaves remaining rows untested.");
         Controls.Add(Theme.Header("LOG WORKBENCH", parserName + "  ·  Browse logs, edit the parser and compare results"));
         open.Click += async (_, _) => await LoadAsync();
@@ -184,7 +186,7 @@ internal sealed class BatchForm : Form
             return;
         int preferred = SelectedLogIndex();
         var snapshot = evaluator;
-        batchCancellation?.Dispose();
+        batchCancellation?.Cancel();
         batchCancellation = new();
         var cancellation = batchCancellation.Token;
         open.Enabled = run.Enabled = editSubmessages.Enabled = editParser.Enabled = false;
@@ -237,6 +239,7 @@ internal sealed class BatchForm : Form
         selectionTimer.Stop();
         refreshing = true;
         selectedResult = null;
+        captureColors = [];
         list.RowCount = 0;
         visible.Clear();
         for (int i = 0; i < logs.Count; i++)
@@ -266,6 +269,7 @@ internal sealed class BatchForm : Form
             captures.Rows.Clear();
             description.Clear();
             selectedResult = null;
+            captureColors = [];
         }
     }
     private void Navigate(int direction)
@@ -283,12 +287,14 @@ internal sealed class BatchForm : Form
         int index = visible[row];
         int version = ++detailVersion;
         detailCancellation?.Cancel();
-        detailCancellation?.Dispose();
         detailCancellation = new();
         var token = detailCancellation.Token;
         message.Text = logs[index].Text;
+        populatingCaptures = true;
         captures.Rows.Clear();
+        populatingCaptures = false;
         selectedResult = null;
+        captureColors = [];
         description.Text = "Evaluating the selected log…";
         try
         {
@@ -304,17 +310,23 @@ internal sealed class BatchForm : Form
             if (closing || version != detailVersion || token.IsCancellationRequested)
                 return;
             selectedResult = detail;
-            foreach (var c in detail.Captures)
+            captureColors = BuildCaptureColors(detail);
+            populatingCaptures = true;
+            try
             {
-                int n = captures.Rows.Add(c.Stage, c.Name, c.Index, c.Length, c.Value);
-                captures.Rows[n].Tag = c;
-                if (c.Stage == "Token" || (c.Stage == "Submessage" && c.Name != "Entire match"))
-                    captures.Rows[n].Cells[1].Style.BackColor = CaptureColor(c);
+                foreach (var c in detail.Captures)
+                {
+                    int n = captures.Rows.Add(c.Stage, c.Name, c.Index, c.Length, c.Value);
+                    captures.Rows[n].Tag = c;
+                    if (c.Stage == "Token" || (c.Stage == "Submessage" && c.Name != "Entire match"))
+                        captures.Rows[n].Cells[1].Style.BackColor = CaptureColor(c);
+                }
+                captures.ClearSelection();
             }
-            captures.ClearSelection();
+            finally { populatingCaptures = false; }
             description.Text = $"Line {logs[index].LineNumber} — {StateLabel(detail)}\r\n{detail.Description}\r\nMessage ID: {detail.MessageId}\r\nSelected / available route: {detail.Route}\r\n\r\n" +
                 string.Join("\r\n", detail.Attempts.Select(a => $"submessage[{a.Submessage}].pattern[{a.Pattern}]: {(a.Matched ? "MATCH" : "mismatch")}")) +
-                "\r\n\r\nSubmessage fields are group labels; ArcSight functions and extra processors are not executed.";
+                "\r\n\r\nSubmessage fields are group labels; connector functions and extra processors are not executed.";
             PaintSelection();
         }
         catch (OperationCanceledException) { }
@@ -336,8 +348,9 @@ internal sealed class BatchForm : Form
             int index = SelectedLogIndex();
             string log = index >= 0 ? logs[index].Text : "";
             var snapshot = evaluator;
+            var cancellation = detailCancellation?.Token ?? CancellationToken.None;
             // Resolve from this log rather than a potentially older asynchronous detail.
-            ParserResult? currentResult = index >= 0 ? await Task.Run(() => snapshot.Evaluate(log)) : null;
+            ParserResult? currentResult = index >= 0 ? await Task.Run(() => snapshot.Evaluate(log, true, cancellation), cancellation) : null;
             if (closing)
                 return;
             int sub = currentResult?.UsedSubmessage ?? currentResult?.Attempts.FirstOrDefault()?.Submessage ?? -1;
@@ -346,6 +359,7 @@ internal sealed class BatchForm : Form
             if (dialog.ShowDialog(this) == DialogResult.OK)
                 await ApplyParserAsync(dialog.ResultSource);
         }
+        catch (OperationCanceledException) { }
         catch (FormatException ex) { if (!closing) MessageBox.Show(this, ex.Message, "Submessages"); }
         finally { if (!closing) open.Enabled = run.Enabled = editSubmessages.Enabled = editParser.Enabled = true; }
     }
@@ -357,30 +371,53 @@ internal sealed class BatchForm : Form
     }
     private void PaintSelection()
     {
+        if (message.IsDisposed)
+            return;
         int start = message.SelectionStart;
-        message.SelectAll();
-        message.SelectionBackColor = Color.White;
-        if (selectedResult is not null)
+        var scroll = new NativePoint();
+        SendMessage(message.Handle, 0x04DD, IntPtr.Zero, ref scroll);
+        SendMessage(message.Handle, 0x000B, IntPtr.Zero, IntPtr.Zero);
+        try
         {
-            foreach (var c in selectedResult.Captures.Where(c => c.Name == "Entire match"))
-                ColorSpan(c, c.Stage == "Submessage" ? Color.FromArgb(187, 247, 208) : Color.FromArgb(254, 240, 138));
-            foreach (var c in selectedResult.Captures.Where(c => c.Stage == "Token").OrderByDescending(c => c.Length))
-                ColorSpan(c, CaptureColor(c));
-            foreach (var c in selectedResult.Captures.Where(c => c.Stage == "Submessage" && c.Name != "Entire match").OrderByDescending(c => c.Length))
-                ColorSpan(c, CaptureColor(c));
-            if (captures.SelectedRows.Count > 0 && captures.SelectedRows[0].Tag is ParserCapture active)
-                ColorSpan(active, Color.FromArgb(147, 197, 253));
+            message.SelectAll();
+            message.SelectionBackColor = Color.White;
+            if (selectedResult is not null)
+            {
+                foreach (var c in selectedResult.Captures.Where(c => c.Name == "Entire match"))
+                    ColorSpan(c, c.Stage == "Submessage" ? Color.FromArgb(187, 247, 208) : Color.FromArgb(254, 240, 138));
+                foreach (var c in selectedResult.Captures.Where(c => c.Stage == "Token").OrderByDescending(c => c.Length))
+                    ColorSpan(c, CaptureColor(c));
+                foreach (var c in selectedResult.Captures.Where(c => c.Stage == "Submessage" && c.Name != "Entire match").OrderByDescending(c => c.Length))
+                    ColorSpan(c, CaptureColor(c));
+                if (captures.SelectedRows.Count > 0 && captures.SelectedRows[0].Tag is ParserCapture active)
+                    ColorSpan(active, Color.FromArgb(147, 197, 253));
+            }
+            message.Select(Math.Min(start, message.TextLength), 0);
         }
-        message.Select(Math.Min(start, message.TextLength), 0);
+        finally
+        {
+            SendMessage(message.Handle, 0x04DE, IntPtr.Zero, ref scroll);
+            SendMessage(message.Handle, 0x000B, (IntPtr)1, IntPtr.Zero);
+            message.Invalidate();
+        }
     }
-    private Color CaptureColor(ParserCapture capture)
+    private static Dictionary<(string Stage, string Name), Color> BuildCaptureColors(ParserResult detail)
     {
-        if (selectedResult is null)
-            return Color.White;
-        var keys = selectedResult.Captures.Where(c => c.Stage == "Token" || (c.Stage == "Submessage" && c.Name != "Entire match"))
-            .Select(c => (c.Stage, c.Name)).Distinct().ToList();
-        return TokenColors.For(keys.IndexOf((capture.Stage, capture.Name)));
+        var map = new Dictionary<(string Stage, string Name), Color>();
+        int index = 0;
+        foreach (var c in detail.Captures)
+        {
+            if (c.Stage == "Token" || (c.Stage == "Submessage" && c.Name != "Entire match"))
+            {
+                var key = (c.Stage, c.Name);
+                if (!map.ContainsKey(key))
+                    map[key] = TokenColors.For(index++);
+            }
+        }
+        return map;
     }
+    private Color CaptureColor(ParserCapture capture) =>
+        captureColors.TryGetValue((capture.Stage, capture.Name), out var color) ? color : Color.White;
     private void ColorSpan(ParserCapture capture, Color color)
     {
         if (capture.Index < 0 || capture.Index + capture.Length > message.TextLength)
@@ -388,4 +425,13 @@ internal sealed class BatchForm : Form
         message.Select(capture.Index, capture.Length);
         message.SelectionBackColor = color;
     }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X; public int Y;
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    private static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    private static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr wParam, ref NativePoint point);
 }

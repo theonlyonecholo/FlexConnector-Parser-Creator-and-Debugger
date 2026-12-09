@@ -1,0 +1,2 @@
+<134>2026-10-20T12:00:00Z gateway01 authd: {"eventId":"AUTH_OK","user":"alice","src":"192.0.2.55","detail":"MFA verified"}
+<131>2026-10-20T12:02:00Z gateway01 authd: {"eventId":"AUTH_FAIL","user":"bob","src":"198.51.100.9","detail":"Invalid token"}

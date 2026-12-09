@@ -1,0 +1,2 @@
+EventID=3&&Computer=ws-01.example.local&&User=CORP\alice&&Image="C:\Program Files\App\client.exe"&&SourceIp=192.0.2.42&&RuleName=OutboundHTTPS
+EventID=1&&Computer=ws-02.example.local&&User=CORP\bob&&Image="C:\Windows\System32\cmd.exe"&&SourceIp=192.0.2.99&&RuleName=ProcessCreate

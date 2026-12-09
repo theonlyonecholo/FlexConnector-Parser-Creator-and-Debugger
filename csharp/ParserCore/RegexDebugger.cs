@@ -16,6 +16,98 @@ public static class RegexDebugger
     public const int MaxRows = 5000;
     public const int MaxMatches = 1000;
 
+    internal static string WrapFullEvent(string pattern, RegexOptions options = RegexOptions.None)
+    {
+        string suffix = IsIgnoreWhitespaceActiveAtEnd(pattern, options.HasFlag(RegexOptions.IgnorePatternWhitespace))
+            ? "\n"
+            : "";
+        return @"\A(?:" + pattern + suffix + @")\z";
+    }
+
+    private static bool IsIgnoreWhitespaceActiveAtEnd(string pattern, bool initialX)
+    {
+        bool x = initialX;
+        var stack = new Stack<bool>();
+        bool inClass = false;
+        for (int i = 0; i < pattern.Length; i++)
+        {
+            char c = pattern[i];
+            if (c == '\\')
+            {
+                i++;
+                continue;
+            }
+            if (inClass)
+            {
+                if (c == ']')
+                    inClass = false;
+                continue;
+            }
+            if (x && c == '#')
+            {
+                while (i < pattern.Length && pattern[i] != '\n')
+                    i++;
+                continue;
+            }
+            if (c == '[')
+            {
+                inClass = true;
+                if (i + 1 < pattern.Length && pattern[i + 1] == '^')
+                    i++;
+                if (i + 1 < pattern.Length && pattern[i + 1] == ']')
+                    i++;
+                continue;
+            }
+            if (c == '(')
+            {
+                if (i + 1 < pattern.Length && pattern[i + 1] == '?')
+                {
+                    if (i + 2 < pattern.Length && pattern[i + 2] == '#')
+                    {
+                        i += 3;
+                        while (i < pattern.Length && pattern[i] != ')')
+                        {
+                            if (pattern[i] == '\\')
+                                i++;
+                            i++;
+                        }
+                        continue;
+                    }
+                    int j = i + 2;
+                    bool nextX = x;
+                    bool neg = false;
+                    bool sawOption = false;
+                    while (j < pattern.Length && "imnsxIMNSX-".Contains(pattern[j]))
+                    {
+                        sawOption = true;
+                        char opt = pattern[j++];
+                        if (opt == '-')
+                            neg = true;
+                        else if (opt is 'x' or 'X')
+                            nextX = !neg;
+                    }
+                    if (sawOption && j < pattern.Length && pattern[j] == ')')
+                    {
+                        x = nextX;
+                        i = j;
+                        continue;
+                    }
+                    stack.Push(x);
+                    if (sawOption && j < pattern.Length && pattern[j] == ':')
+                    {
+                        x = nextX;
+                        i = j;
+                    }
+                }
+                else
+                    stack.Push(x);
+            }
+            else if (c == ')' && stack.Count > 0)
+                x = stack.Pop();
+        }
+        return x;
+    }
+
     /// <summary>Collects matches and repeated captures; syntax errors and timeouts become diagnostics.</summary>
     /// <remarks>Cancellation propagates to the caller. This is not a Java regex or backtracking simulator.</remarks>
     public static DebugResult Analyze(string pattern, string input, RegexOptions options = RegexOptions.None,
@@ -33,7 +125,7 @@ public static class RegexDebugger
             var regex = new Regex(pattern, options | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(timeoutMs));
             // Compile the original first so parse error offsets always refer to the editor text.
             if (fullEvent)
-                regex = new Regex(@"\A(?:" + pattern + @")\z", options | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(timeoutMs));
+                regex = new Regex(WrapFullEvent(pattern, options), options | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(timeoutMs));
             int offset = 0, end = input.Length;
             if (trim)
             {

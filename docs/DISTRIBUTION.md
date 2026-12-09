@@ -2,15 +2,16 @@
 
 For the new Avalonia 2.0 edition, see the [cross-platform guide](CROSS_PLATFORM.md).
 
-Version **1.1.0** includes an English interface, tooltips and offline help.
+This edition shares the solution version (**2.8.6**, set once in `csharp/Directory.Build.props`)
+and includes an English interface, tooltips and offline help.
 
-Start `ArcSight.ParserDesigner.exe` from this directory. Keep these files together:
+Start `ConnectorParserStudio.Windows.exe` from this directory. Keep these files together:
 
-- `ArcSight.ParserDesigner.exe` — Windows launcher.
-- `ArcSight.ParserDesigner.dll` — desktop application.
+- `ConnectorParserStudio.Windows.exe` — Windows launcher.
+- `ConnectorParserStudio.Windows.dll` — desktop application.
 - `ParserCore.dll` — parser and configuration logic.
-- `ArcSight.ParserDesigner.deps.json` — dependency metadata.
-- `ArcSight.ParserDesigner.runtimeconfig.json` — runtime requirements.
+- `ConnectorParserStudio.Windows.deps.json` — dependency metadata.
+- `ConnectorParserStudio.Windows.runtimeconfig.json` — runtime requirements.
 
 This is a **framework-dependent** Release build and requires the **.NET 10 Windows
 Desktop Runtime**. The SDK is not needed to run it. The .NET runtime itself is not

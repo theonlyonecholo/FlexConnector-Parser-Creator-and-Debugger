@@ -30,8 +30,8 @@ internal sealed class EventMappingDialog : Form
             root.RowStyles.Add(new(SizeType.Absolute, height));
         root.RowStyles.Add(new(SizeType.Percent, 100));
         root.RowStyles.Add(new(SizeType.Absolute, 115));
-        root.RowStyles.Add(new(SizeType.Absolute, 48));
-        root.Controls.Add(new Label { Dock = DockStyle.Fill, Text = "Choose a target event field and a token, text constant or ArcSight expression. Add / update inserts the draft into the table.\nEdit existing mappings directly in the table. Apply to configuration transfers the table to .properties; then Save.\nThe editor checks direct token references and types; it does not evaluate ArcSight expressions or the resulting event locally." }, 0, 0);
+        root.RowStyles.Add(new(SizeType.AutoSize));
+        root.Controls.Add(new Label { Dock = DockStyle.Fill, Text = "Choose a target event field and a token, text constant or connector expression. Add / update inserts the draft into the table.\nEdit existing mappings directly in the table. Apply to configuration transfers the table to .properties; then Save.\nThe editor checks direct token references and types; it does not evaluate connector expressions or the resulting event locally." }, 0, 0);
         var tools = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
         root.RowStyles[1].SizeType = SizeType.AutoSize;
         target.Items.AddRange(EventMapping.Fields.Keys.Order().Cast<object>().ToArray());
@@ -54,8 +54,8 @@ internal sealed class EventMappingDialog : Form
         {
             table.EndEdit();
             string field = target.Text.Trim();
-            if (!EventMapping.IsDirectField(field))
-                throw new FormatException("Choose or enter an event.fieldName field.");
+            if (!EventMapping.IsMappingTarget(field))
+                throw new FormatException("Choose or enter an event.fieldName or additionaldata.name field.");
             string expression = mode.SelectedIndex == 1 ? EventMapping.Constant(value.Text) : value.Text.Trim();
             if (expression.Length == 0)
                 throw new FormatException("Choose a token or enter an expression.");
@@ -77,7 +77,7 @@ internal sealed class EventMappingDialog : Form
         tools.Controls.AddRange([add, remove]);
         root.Controls.Add(tools, 0, 1);
         root.Controls.Add(fieldInfo, 0, 2);
-        target.TextChanged += (_, _) => fieldInfo.Text = EventMapping.Fields.TryGetValue(target.Text, out var type) ? "Target type: " + type + ". The token should have the same type. Constant uses __stringConstant; use the appropriate operation for other types." : "Custom fields can be entered manually. Enter a decoded expression, e.g. __useCurrentYear(Timestamp).";
+        target.TextChanged += (_, _) => fieldInfo.Text = EventMapping.Fields.TryGetValue(target.Text.Trim(), out var type) ? "Target type: " + type + ". The token should have the same type. Constant uses __stringConstant; use the appropriate operation for other types." : "Custom fields can be entered manually. Enter a decoded expression, e.g. __useCurrentYear(Timestamp).";
         mode.SelectedIndexChanged += (_, _) =>
         {
             value.Items.Clear();
@@ -96,7 +96,7 @@ internal sealed class EventMappingDialog : Form
         table.CellEndEdit += (_, _) => RefreshDiagnostics();
         root.Controls.Add(table, 0, 3);
         root.Controls.Add(diagnostics, 0, 4);
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill };
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
         var apply = new Button { Text = "Apply to configuration", AutoSize = true };
         apply.Click += (_, _) => Guard(() =>
         {
@@ -113,7 +113,7 @@ internal sealed class EventMappingDialog : Form
         CancelButton = cancel;
         Theme.Apply(this);
         HelpUi.Describe(target, "mapping", "Target event field. The list contains fields from Appendix E; custom fields can be entered manually.");
-        HelpUi.Describe(mode, "mapping", "Token is a direct reference; Constant creates __stringConstant; Expression stores the entered ArcSight operation.");
+        HelpUi.Describe(mode, "mapping", "Token is a direct reference; Constant creates __stringConstant; Expression stores the entered connector operation.");
         HelpUi.Describe(value, "mapping", "Choose a token or enter a constant or decoded expression. Insert it into the table with Add / update.");
         HelpUi.Describe(table, "mapping", "Direct event.* mappings. Double-click to edit a field or expression; Remove mapping deletes the selected row.");
         HelpUi.Describe(diagnostics, "mapping", "Checks direct references, target types and selected conflicts; expressions and their return types are not evaluated.");
@@ -130,7 +130,7 @@ internal sealed class EventMappingDialog : Form
             var assignments = Assignments();
             _ = EventMapping.Apply(original, assignments);
             var warnings = EventMapping.Warnings(original, assignments);
-            diagnostics.Text = warnings.Count == 0 ? "No warnings for direct references and known types. Verify ArcSight expressions in the connector." : string.Join(Environment.NewLine, warnings);
+            diagnostics.Text = warnings.Count == 0 ? "No warnings for direct references and known types. Verify connector expressions in the connector." : string.Join(Environment.NewLine, warnings);
         }
         catch (FormatException ex) { diagnostics.Text = ex.Message; }
     }

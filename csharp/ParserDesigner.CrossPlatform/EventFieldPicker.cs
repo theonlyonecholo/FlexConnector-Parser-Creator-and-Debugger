@@ -10,14 +10,12 @@ internal sealed class EventFieldPicker : Window
     private readonly TextBox search = Ui.Input("", "Search field names, types and restrictions.");
     private readonly ListBox list = new();
     private readonly TextBlock details = Ui.Label("");
-    private readonly EventFieldCatalog store = new(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "ArcSightParserDesigner", "event-fields.json"));
+    private readonly EventFieldCatalog store = new(Ui.LocalDataPath("event-fields.json"));
     private IReadOnlyList<EventFieldDefinition> definitions = [];
 
     internal EventFieldPicker()
     {
-        Ui.Setup(this, "Select ArcSight field", 850, 650);
+        Ui.Setup(this, "Select event field", 850, 650);
         search.PlaceholderText = "Search fields, types or restrictions…";
         void Refresh()
         {
@@ -50,8 +48,9 @@ internal sealed class EventFieldPicker : Window
                 {
                     await new FieldCatalogDialog(store, (list.SelectedItem as EventFieldDefinition)?.Field).ShowDialog(this);
                     Reload();
-                })), Ui.Button("Cancel", () => Close())))
+                })), Ui.Button("Cancel", () => Close()), Ui.Help(this, "field-catalog")))
         };
+        Ui.HelpKey(this, "field-catalog");
         Reload();
     }
 }

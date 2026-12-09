@@ -10,3 +10,4 @@
 *.dll binary
 *.pdb binary
 *.res binary
+*.ttf binary

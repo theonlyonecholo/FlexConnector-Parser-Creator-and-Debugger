@@ -64,7 +64,6 @@ internal sealed record BatchHighlighting(IReadOnlyList<Highlight> Spans, string 
             return new(spans, $"{scope}: orange is an estimated matching prefix, not a successful parse. Red is the remaining failed-stage text, not a proven error location. " +
                 (prefix.Index + prefix.Length == text.Length ? "The prefix reaches the end of the input; required text may be missing after it. " : "") + debug.Summary);
         }
-        return new(spans, $"{scope}: red marks the failed-stage input; no reliable partial prefix was found. It does not identify an exact failing character. " +
-            (text.Length == 0 ? "The input is empty, so there is no character to color. " : "") + debug.Status);
+        return new(spans, $"{scope}: red marks the failed-stage input; no reliable partial prefix was found. It does not identify an exact failing character. " + debug.Status);
     }
 }

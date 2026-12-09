@@ -39,7 +39,11 @@ part of the regression tests.
 
 The third-party `FlexConn_DevGuide.pdf` is preserved locally but excluded from Git
 by default. The application and its built-in help do not need this PDF to run.
-Only publish that reference if you have redistribution permission. No license has
+Do not commit vendor material such as manuals, shipped connector parsers, map
+files or samples copied from them. Examples and fixtures must be original,
+synthetic content (documentation IP ranges such as 192.0.2.0/24, invented
+product names), and help text must be written in the project's own words with
+page references to the public guides. No license has
 been invented for the repository; the owner must choose one appropriate to the
 project.
 

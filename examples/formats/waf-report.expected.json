@@ -1,0 +1,25 @@
+{
+  "Version": 1,
+  "Cases": [
+    {
+      "Name": "Node paths: one upstream per event",
+      "Log": "<wafReport appliance=\"edge-gw-02\" xmlns:waf=\"http://example.invalid/waf\"><request id=\"r-2002\" action=\"logged\"><client>203.0.113.9</client><match rule=\"WAF-2210\" title=\"Path traversal sequence\" severity=\"medium\" waf:rev=\"R3\"><payload><![CDATA[path=../../config]]></payload></match><tags><tag><key>tenant</key><value>shop-us</value></tag><tag><key>route</key><value>/files</value></tag></tags><upstream><host waf:zone=\"core\">192.0.2.20</host><port>9000</port><port>9001</port></upstream></request></wafReport>",
+      "Fields": {
+        "event.deviceEventClassId": "WAF-2210",
+        "event.name": "Path traversal sequence",
+        "event.deviceSeverity": "medium",
+        "event.deviceAction": "logged",
+        "event.externalId": "r-2002",
+        "event.deviceHostName": "edge-gw-02",
+        "event.sourceAddress": "203.0.113.9",
+        "event.destinationAddress": "192.0.2.20",
+        "event.destinationPort": "9000",
+        "event.deviceCustomString1": "shop-us",
+        "event.deviceCustomString2": "core",
+        "event.deviceCustomString3": "R3",
+        "event.message": "path=../../config"
+      },
+      "Route": "root.children(request).children(upstream)"
+    }
+  ]
+}

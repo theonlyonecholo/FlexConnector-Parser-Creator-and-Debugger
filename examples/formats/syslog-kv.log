@@ -1,0 +1,2 @@
+gw01 vpn: user=alice src=192.0.2.33 action=allow
+gw01 vpn: user=bob src=198.51.100.44 action=deny

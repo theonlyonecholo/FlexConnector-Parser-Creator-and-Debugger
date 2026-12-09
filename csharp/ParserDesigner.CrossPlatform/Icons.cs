@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Path = Avalonia.Controls.Shapes.Path;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
@@ -10,6 +12,8 @@ namespace ParserDesigner.CrossPlatform;
 /// <summary>Original vector action icons. Labels remain visible and retain accessible names.</summary>
 internal static class Icons
 {
+
+    private static readonly ConcurrentDictionary<string, Geometry> ParsedGeometries = new(StringComparer.Ordinal);
     private static readonly IReadOnlyDictionary<string, string> Paths = new Dictionary<string, string>
     {
         ["open"] = "M3,7 L3,4 L10,4 L12,7 L21,7 L21,19 L3,19 Z M3,10 L21,10",
@@ -74,7 +78,7 @@ internal static class Icons
             return "tokens";
         if (label.StartsWith("Submessages", StringComparison.Ordinal))
             return "branch";
-        if (label.StartsWith("Event mapping", StringComparison.Ordinal) || label.StartsWith("Choose ArcSight", StringComparison.Ordinal) || label.StartsWith("Category maps", StringComparison.Ordinal))
+        if (label.StartsWith("Event mapping", StringComparison.Ordinal) || label.StartsWith("Choose event", StringComparison.Ordinal) || label.StartsWith("Category maps", StringComparison.Ordinal))
             return "mapping";
         if (label.StartsWith("Event preview", StringComparison.Ordinal))
             return "search";
@@ -96,7 +100,7 @@ internal static class Icons
             return "library";
         if (label.StartsWith("Group", StringComparison.Ordinal))
             return "group";
-        if (label.StartsWith("Suggest", StringComparison.Ordinal) || label.StartsWith("Generate", StringComparison.Ordinal))
+        if (label.StartsWith("Suggest", StringComparison.Ordinal) || label.StartsWith("Generate", StringComparison.Ordinal) || label.StartsWith("Discover", StringComparison.Ordinal))
             return "spark";
         if (label.StartsWith("Restore", StringComparison.Ordinal))
             return "undo";
@@ -105,9 +109,16 @@ internal static class Icons
         return "arrow";
     }
 
+    private static Path StrokeFromTheme(Path path)
+    {
+        Appearance.Use(path, Shape.StrokeProperty, Appearance.IconStroke);
+        return path;
+    }
+
     public static void Decorate(Button button, string label)
     {
         string key = Key(label);
+        Geometry geometry = ParsedGeometries.GetOrAdd(key, static k => Geometry.Parse(Paths[k]));
         Avalonia.Automation.AutomationProperties.SetName(button, label);
         button.ContentTemplate = new FuncDataTemplate<string>((text, _) =>
         {
@@ -119,14 +130,14 @@ internal static class Icons
                 ColumnSpacing = 7,
                 Children =
                 {
-                    new Path
+                    StrokeFromTheme(new Path
                     {
-                        Data = Geometry.Parse(Paths[key]), Width = 16, Height = 16,
-                        Stretch = Stretch.Uniform, Stroke = Brush.Parse("#315d84"),
+                        Data = geometry, Width = 16, Height = 16,
+                        Stretch = Stretch.Uniform,
                         StrokeThickness = 1.8, StrokeLineCap = PenLineCap.Round,
                         StrokeJoin = PenLineJoin.Round, VerticalAlignment = VerticalAlignment.Center,
                         IsHitTestVisible = false
-                    },
+                    }),
                     caption
                 }
             };

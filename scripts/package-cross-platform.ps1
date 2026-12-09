@@ -1,19 +1,28 @@
 # Create an independent source tree and matching self-contained native applications.
 param(
     [string]$Destination = '',
-    [string[]]$Runtimes = @('linux-x64', 'win-x64')
+    [string[]]$Runtimes = @('linux-x64', 'win-x64'),
+    [string]$PackageCache = ''
 )
 $ErrorActionPreference = 'Stop'
+function Get-RelativePath([string]$BasePath, [string]$TargetPath) {
+    $base = [IO.Path]::GetFullPath($BasePath).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+    $target = [IO.Path]::GetFullPath($TargetPath)
+    [Uri]::UnescapeDataString(([Uri]$base).MakeRelativeUri([Uri]$target).ToString()).Replace('/', [IO.Path]::DirectorySeparatorChar)
+}
 $repositoryRoot = Split-Path $PSScriptRoot -Parent
 if ([string]::IsNullOrWhiteSpace($Destination)) {
-    $Destination = Join-Path $repositoryRoot 'GitHub-Ready/ArcSight-Parser-Designer-2.8.0'
+    # The release folder follows the single solution version in csharp/Directory.Build.props.
+    $version = ([xml](Get-Content -LiteralPath (Join-Path $repositoryRoot 'csharp/Directory.Build.props') -Raw)).Project.PropertyGroup.Version
+    if ([string]::IsNullOrWhiteSpace($version)) { throw 'Version not found in csharp/Directory.Build.props.' }
+    $Destination = Join-Path $repositoryRoot "GitHub-Ready/Connector-Parser-Studio-$version"
 }
 $Destination = [IO.Path]::GetFullPath($Destination)
 if (Test-Path -LiteralPath $Destination) { throw "Destination already exists: $Destination" }
 foreach ($rid in $Runtimes) {
     if ($rid -notin @('linux-x64', 'linux-arm64', 'win-x64', 'win-arm64', 'osx-x64', 'osx-arm64')) { throw "Unsupported runtime: $rid" }
 }
-$cache = Join-Path $repositoryRoot '.nuget-packages'
+$cache = if ($PackageCache) { [IO.Path]::GetFullPath($PackageCache) } else { Join-Path $repositoryRoot '.nuget-packages' }
 $project = Join-Path $repositoryRoot 'csharp/ParserDesigner.CrossPlatform/ParserDesigner.CrossPlatform.csproj'
 New-Item -ItemType Directory -Path $Destination | Out-Null
 
@@ -26,6 +35,13 @@ try {
         # Symbols are excluded by Git; keep them out of the release manifest as well.
         Get-ChildItem -LiteralPath $output -Recurse -File -Filter '*.pdb' | ForEach-Object { Remove-Item -LiteralPath $_.FullName }
         Copy-Item -LiteralPath (Join-Path $repositoryRoot 'docs/CROSS_PLATFORM_DISTRIBUTION.md') -Destination (Join-Path $output 'README.md')
+        Copy-Item -LiteralPath (Join-Path $repositoryRoot 'docs/REFERENCES.md') -Destination $output
+        if ($rid -like 'linux-*') {
+            # Launcher that checks ICU, X11 libraries and a display before starting the application.
+            $launcher = 'connector-parser-studio.sh'
+            $launcherText = [IO.File]::ReadAllText((Join-Path $repositoryRoot "scripts/linux/$launcher"))
+            [IO.File]::WriteAllText((Join-Path $output $launcher), $launcherText.Replace("`r`n", "`n"), [Text.UTF8Encoding]::new($false))
+        }
         Copy-Item -LiteralPath (Join-Path $repositoryRoot 'examples') -Destination (Join-Path $output 'examples') -Recurse
         $licenses = Join-Path $output 'licenses'
         New-Item -ItemType Directory -Path $licenses | Out-Null
@@ -73,21 +89,21 @@ THE SOFTWARE.
         }
         [IO.File]::WriteAllLines((Join-Path $licenses 'DEPENDENCIES.txt'), $inventory)
         $manifest = Get-ChildItem -LiteralPath $output -Recurse -File | Sort-Object FullName | ForEach-Object {
-            (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + [IO.Path]::GetRelativePath($output, $_.FullName).Replace('\', '/')
+            (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + (Get-RelativePath $output $_.FullName).Replace('\', '/')
         }
         [IO.File]::WriteAllLines((Join-Path $output 'SHA256SUMS.txt'), $manifest)
     }
     # Copy after publishing so generated dependency lock files agree with the build.
-    foreach ($directory in @('csharp', 'docs', 'examples', 'scripts')) {
+    foreach ($directory in @('.github', 'csharp', 'docs', 'examples', 'scripts')) {
         foreach ($file in Get-ChildItem -LiteralPath (Join-Path $repositoryRoot $directory) -Recurse -File) {
-            $relative = [IO.Path]::GetRelativePath($repositoryRoot, $file.FullName)
+            $relative = Get-RelativePath $repositoryRoot $file.FullName
             if ($relative -match '(^|[\\/])(bin|obj|\.vs|screenshots)([\\/]|$)' -or $file.Name -like '*.user') { continue }
             $target = Join-Path $Destination $relative
             New-Item -ItemType Directory -Force -Path (Split-Path $target -Parent) | Out-Null
             Copy-Item -LiteralPath $file.FullName -Destination $target
         }
     }
-    foreach ($name in @('.gitignore', '.gitattributes', '.editorconfig', 'README.md', 'CONTRIBUTING.md', 'CHANGELOG.md')) {
+    foreach ($name in @('.gitignore', '.gitattributes', '.editorconfig', 'README.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'global.json')) {
         Copy-Item -LiteralPath (Join-Path $repositoryRoot $name) -Destination (Join-Path $Destination $name)
     }
     $ignore = Join-Path $Destination '.gitignore'

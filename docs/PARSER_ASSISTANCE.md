@@ -1,26 +1,18 @@
-# Offline parser suggestions and element debugging (2.1)
+# Regex editing and element debugging
 
 These features belong to the Avalonia cross-platform edition.
 
-## Generate a parser from sample logs
-
-1. Open **Suggest parser…** and paste 2–200 nonempty events, one per line.
-2. Select **Generate and validate**. The application uses local structural heuristics; it does not call an AI API or upload samples.
-3. Review both the proposed properties and coverage report.
-4. Select **Use proposed parser**, then confirm replacement of the working draft. Nothing is written to disk until Save.
-5. Test additional, previously unseen logs using **Test log file…**. Refine types/formats, mappings, submessages and severity in their existing editors.
-
-The generator recognizes whitespace-separated fields, key=value fields and quoted values containing spaces. It preserves constant literals, generalizes variable fields, names tokens from keys, and suggests mappings for user, address, port, host, action, message, severity and event ID keys. Unknown fields use six custom-string slots; any overflow is explicitly reported and matched without extraction. Invalid IP/numeric samples are kept as custom strings. Quoting escapes, nested JSON/XML, multiline events and arbitrary delimiters require manual refinement; unsupported samples may be rejected when coverage validation fails.
-
-One structure produces a main regex and tokens. Multiple structures produce a RawMessage token and ordered alternative patterns in a default submessage, with fields, types and formats. Message-ID routing is not inferred. Recognized textual severity labels receive conventional mappings with a review notice; numeric scales are not guessed. Extra processor dependencies and timestamp formats cannot be reliably inferred from examples and must be configured manually. This is a complete testable draft, not a certified production parser.
-
-Limits: 250,000 pasted characters, 8,000 characters per event, 100 whitespace-separated fields per event and 30 structures. Validation is bounded and cancelled when samples change or the dialog closes. Every provided sample must match before a proposal can be applied. Matching samples alone does not prove field semantics or generalization.
+Regular-expression editors color group delimiters, classes, escapes, quantifiers
+and operators in both themes. Properties editors color regex values and Java
+properties comments. Use **Check configuration** for messages with suggested
+fixes. Use **Check duplicates** in the submessage workbench to find exact
+regex repetitions within a definition.
 
 ## Event mapping snippets
 
 Open **Event mapping…** after entering Message and the working Regex. Each existing mapping row and the draft value show the referenced token's captured text. Values come from the first match; repeated groups use their last capture. Empty captures, missing token captures and no-match errors are distinguished. Hover to see up to 2,000 characters. The visible snippet is capped at 120 characters.
 
-Changing the mapping expression refreshes the snippet. String constants are displayed; other ArcSight expressions are explicitly marked as not evaluated. These are raw main-token previews, not the final event after submessage overrides, conversions or extra processors.
+Changing the mapping expression refreshes the snippet. String constants are displayed; other connector expressions are explicitly marked as not evaluated. These are raw main-token previews, not the final event after submessage overrides, conversions or extra processors.
 
 ## Regex element navigation
 
@@ -40,13 +32,11 @@ The bounded instrumentation supports ordinary groups, noncapturing groups, atomi
 
 ## Code map
 
-- ParserCore/ParserSuggester.cs: structural clustering, regex/token/mapping proposal and coverage validation.
 - ParserCore/RegexElementDebugger.cs: conservative regex instrumentation and source-to-message spans.
-- ParserDesigner.CrossPlatform/SuggestParserDialog.cs: isolated proposal, cancellation, validation and explicit apply.
 - ParserDesigner.CrossPlatform/MappingDialog.cs: raw token and constant snippets.
-- ParserDesigner.CrossPlatform/MainWindow.cs: element navigation and proposal integration.
+- ParserDesigner.CrossPlatform/MainWindow.Commands.cs: element navigation and configuration diagnostics.
 
-All processing uses the existing local .NET engine. Validate the final configuration in ArcSight's Java-based connector.
+All processing uses the existing local .NET engine. Validate the final configuration in connector's Java-based connector.
 
 ## Submessage workbench (2.2)
 
@@ -56,19 +46,17 @@ The left pane contains definitions, ordered patterns and the selected message ID
 
 Automatic preview is enabled by default, as in the main window, and refreshes after a 350 ms typing pause or pattern selection. Turn it off for manual testing with F5 or Test preview (F5). Edits and node switches cancel stale work and clear previous highlights while retaining the extracted body; invalid regexes are reported inside the window. Applying still validates and exports the entire submessage configuration.
 
-Application limits are 1,000 submessage definitions (indices 0–999), 1,000 patterns per definition (indices 0–999), and 5,000 patterns in total. These are local preview limits, not a claim about the ArcSight engine's maximum.
+Application limits are 1,000 submessage definitions (indices 0–999), 1,000 patterns per definition (indices 0–999), and 5,000 patterns in total. These are local preview limits, not a claim about the connector engine's maximum.
 
 Enable **Default for unknown IDs** to omit a definition's `messageid` property. Its patterns are tried in order until the first match for an ID without its own definition, or when no ID token is configured. If no pattern matches, testing reports a submessage mismatch. A known ID whose patterns fail does not switch to this default. Leaving an explicit `messageid=` property empty is different from removing it. This behavior was already supported; it is now covered by explicit ordered-alternative regressions.
 
-Source checked on 2026-10-20: [OpenText/Micro Focus, Using Sub-Messages for Multiple File Formats](https://www.microfocus.com/documentation/arcsight/arcsight-smartconnectors-8.4/flexconn_devguide/Content/convertFlex/Sub_Messages.htm), sections on ordered patterns and Default Sub-message.
+Source checked on 2026-10-20: [connector Developer's Guide, Using Sub-Messages for Multiple File Formats](https://www.microfocus.com/documentation/arcsight/arcsight-smartconnectors-8.4/flexconn_devguide/Content/convertFlex/Sub_Messages.htm), sections on ordered patterns and Default Sub-message.
 
 The persistent Actual route label identifies the winning definition/pattern. Independently, the selected pattern is evaluated against the complete captured body token, even if routing selected another pattern or ID. A notice explicitly says when the selected pattern was NOT used by routing. This lets you tune later alternatives without reordering or changing production routing.
 
 Click a capture row or a group in the regex to highlight its token-relative span. Open Regex elements or use the Element arrows to step through literals, classes, quantifiers, groups and assertions, selecting the regex source and highlighting corresponding message spans. Trim offsets within the raw token are preserved. The core and batch results still retain original-log positions. Long body values are taken from the original input rather than truncated display snippets. Zero-length matches show positions; skipped alternatives have no final capture. The same supported-syntax and partial-preview limitations described above apply.
 
 Implementation: ParserCore/SubmessageDebugger.cs coordinates route evaluation, selected-pattern capture analysis and element instrumentation. ParserDesigner.CrossPlatform/SubmessagesDialog.cs owns selection, debounce/cancellation, tabs and highlight navigation. No network service or new external dependency is used.
-
-![Submessage workbench on Ubuntu](assets/submessage-workbench-ubuntu.png)
 
 
 ## Property placement (2.2.1)

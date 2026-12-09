@@ -1,7 +1,7 @@
 # Public parser review and proposed next steps
 
 Reviewed 2026-10-20. This is a configuration review, not execution of the
-proprietary SmartConnector runtime. Recommendations below are not implemented
+proprietary connector runtime. Recommendations below are not implemented
 unless explicitly noted.
 
 ## Example examined
@@ -9,7 +9,7 @@ unless explicitly noted.
 [S3COPS Sysmon parser](https://github.com/S3COPS/ArcSight-Sysmon-FlexConnector/blob/master/fcp/winc/microsoft_windows_sysmon_operational/microsoft_windows_sysmon.sdkkeyvaluefilereader.properties)
 is a public Windows Native Connector key-value parser. It separates keys using
 `&&` and values using `=`, trims values, enables IPv6 awareness, assigns common
-fields, and converts timestamps/numbers through ArcSight operations. It extracts
+fields, and converts timestamps/numbers through connector operations. It extracts
 hashes, retains extra attributes in additional data, applies 27 conditional-map
 branches using the event ID, and configures two map-file processors.
 Consequently, matching a regex alone cannot reproduce its resulting event.
@@ -18,7 +18,7 @@ event section: an opportunity for duplicate-key diagnostics, not proof of a
 runtime defect.
 
 For a regex-oriented comparison, the
-[official PIX submessage example](https://www.microfocus.com/documentation/arcsight/arcsight-smartconnectors-8.4/flexconn_devguide/Content/convertFlex/Sub_Messages.htm)
+[public submessage example](https://www.microfocus.com/documentation/arcsight/arcsight-smartconnectors-8.4/flexconn_devguide/Content/convertFlex/Sub_Messages.htm)
 extracts a common header, routes the body by ID, tries ordered pattern
 alternatives, and supports a default definition.
 
@@ -39,6 +39,7 @@ alternatives, and supports a default definition.
 The current release implements the editable local field catalog and fixes
 caret-driven regex selection. Version 2.6.0 adds a bounded implementation of
 compatibility inspection, event preview, map dependencies and expected-field tests;
-see [Event pipeline](EVENT_PIPELINE.md). Schema profiles, additional-data editing
-and Java comparison remain future work. No third-party parser code or connector binary is bundled
+see [Event pipeline](EVENT_PIPELINE.md). Version 2.8.6 adds schema profiles,
+additional-data editing and the optional Java regex comparison, which completes
+this list. No third-party parser code or connector binary is bundled
 as a result of this review.

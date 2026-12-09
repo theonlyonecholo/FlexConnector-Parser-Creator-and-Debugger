@@ -19,8 +19,18 @@ version guards when a parser is edited or a run is replaced.
 
 Version 2.0 adds `ParserDesigner.CrossPlatform` (Avalonia / .NET 10) as a second
 desktop frontend. It shares `ParserCore` and the offline help catalog with the
-Windows edition. See [the cross-platform code map](CROSS_PLATFORM.md#code-map)
-for its windows, tests, packaging and asynchronous lifecycle. The WinForms-specific
+Windows edition. Version 2.8.1 extends `ParserCore` (`JsonParser.cs`,
+`StructuredParsers.cs` with the per-family `DelimitedParser.cs`, `KeyValueParser.cs`,
+`XmlParser.cs` and `DatabaseParser.cs`, `EventPipeline.cs`) and the cross-platform frontend
+(`JsonTokensDialog.cs`, `StructuredTokensDialog.cs`, `MainWindow*.cs`,
+`BatchWindow.cs`, `MappingDialog.cs`) to cover JSON,
+delimited, key-value, XML and database parsers along with chained extra
+processors. Version 2.8.6 adds `XmlNodePath.cs` (dotted XML node paths),
+`PropertiesIncludes.cs` (`_include_` and the NT subparser), `JavaRegexCheck.cs`,
+`SchemaProfiles.cs` and `EventFieldTable.cs` to `ParserCore`, and `Appearance.cs`,
+`JavaRegexDialog.cs` and `SchemaProfilesDialog.cs` to the cross-platform frontend.
+See [the cross-platform code map](CROSS_PLATFORM.md#code-map),
+[core modules](CORE_REFERENCE.md) and [parser formats](PARSER_FORMATS.md) for those modules. The WinForms-specific
 sections below still describe the original frontend.
 
 `ParserCore` targets .NET 10 and has no UI dependency. It parses properties,
@@ -29,7 +39,8 @@ compiles regexes, evaluates previews, and builds edited configuration strings.
 user interactions, cancellation, file dialogs and visual state.
 
 Two console executables exercise the core and real WinForms controls. Neither
-uses a test framework package. `Directory.Build.props` enables nullable analysis,
+uses a test framework package; the separate `ConnectorParserStudio.Tests` project only adapts the
+core and native UI suites to `dotnet test`. `Directory.Build.props` enables nullable analysis,
 implicit usings and warnings-as-errors for all projects. `Program.Main` starts
 the application on an STA thread.
 
@@ -111,7 +122,7 @@ run. Structural tree/table edits are outside text history.
 
 ## Compatibility boundary
 
-The application does not implement the SmartConnector runtime. Direct event-field
+The application does not implement the connector runtime. Direct event-field
 type warnings are advisory; operation return types and converted values are not
 evaluated. Do not describe regex success as verification of the final event.
 Java/.NET regex differences and the one-line batch model are explicit product

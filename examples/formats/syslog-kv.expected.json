@@ -1,0 +1,17 @@
+{
+  "Version": 1,
+  "Cases": [
+    {
+      "Name": "Syslog with key-value extra processor",
+      "Log": "gw01 vpn: user=alice src=192.0.2.33 action=allow",
+      "Fields": {
+        "event.name": "Syslog KV Event",
+        "event.deviceHostName": "gw01",
+        "event.deviceProcessName": "vpn",
+        "event.sourceUserName": "alice",
+        "event.sourceAddress": "192.0.2.33",
+        "event.deviceAction": "allow"
+      }
+    }
+  ]
+}

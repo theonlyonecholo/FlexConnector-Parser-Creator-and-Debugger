@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+using System.Globalization;
 
 namespace ParserCore;
 
@@ -36,7 +36,7 @@ public sealed class SubmessageConfiguration
         {
             if (!doc.Values.ContainsKey(key))
                 return 0;
-            if (!int.TryParse(doc.Get(key), out int n) || n < 0 || n > max)
+            if (!int.TryParse(doc.Get(key), NumberStyles.None, CultureInfo.InvariantCulture, out int n) || n < 0 || n > max)
                 throw new FormatException("Invalid " + key);
             return n;
         }
@@ -78,7 +78,7 @@ public sealed class SubmessageConfiguration
                 retained.Add(key);
             doc.Set(key, value);
         }
-        doc.Set("submessage.count", Messages.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        doc.Set("submessage.count", Messages.Count.ToString(CultureInfo.InvariantCulture));
         doc.Set("submessage.token", BodyToken.Length == 0 ? null : BodyToken);
         doc.Set("submessage.messageid.token", IdToken.Length == 0 ? null : IdToken);
         doc.Set("trim.submessage", Trim ? "true" : "false");
@@ -90,8 +90,9 @@ public sealed class SubmessageConfiguration
             string prefix = $"submessage[{i}].";
             SetIndexed(prefix + "messageid", message.MessageId);
             foreach (var kv in message.Options)
-                SetIndexed(prefix + kv.Key, kv.Value);
-            SetIndexed(prefix + "pattern.count", message.Patterns.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                if (kv.Key != "messageid" && kv.Key != "pattern.count" && !kv.Key.StartsWith("pattern[", StringComparison.Ordinal))
+                    SetIndexed(prefix + kv.Key, kv.Value);
+            SetIndexed(prefix + "pattern.count", message.Patterns.Count.ToString(CultureInfo.InvariantCulture));
             for (int p = 0; p < message.Patterns.Count; p++)
                 foreach (var kv in message.Patterns[p])
                     SetIndexed(prefix + $"pattern[{p}]." + kv.Key, kv.Value);
@@ -104,4 +105,16 @@ public sealed class SubmessageConfiguration
     }
 
     public static Dictionary<string, string> NewPattern() => new(StringComparer.Ordinal) { ["regex"] = "(.*)", ["fields"] = "event.message" };
+    /// <summary>Reports exact repetitions within each ordered definition.</summary>
+    public IEnumerable<string> DuplicatePatternDiagnostics()
+    {
+        for (int message = 0; message < Messages.Count; message++)
+            foreach (var duplicate in Messages[message].Patterns.Select((p, index) => (Regex: p.GetValueOrDefault("regex"), Index: index))
+                .Where(p => !string.IsNullOrEmpty(p.Regex))
+                .GroupBy(p => p.Regex, StringComparer.Ordinal).Where(g => g.Count() > 1))
+            {
+                string patterns = string.Join(", ", duplicate.Select(p => $"pattern[{p.Index}]"));
+                yield return $"submessage[{message}]: {patterns} have the same regex. Routing uses the first match. Fix: keep the intended pattern and its mappings, or edit the later regexes to match distinct variants.";
+            }
+    }
 }

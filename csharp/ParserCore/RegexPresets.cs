@@ -32,7 +32,9 @@ public sealed class RegexPresetStore(string path)
         string data = JsonSerializer.Serialize(new Library(1, presets.ToList()), new JsonSerializerOptions { WriteIndented = true });
         if (System.Text.Encoding.UTF8.GetByteCount(data) > 4 * 1024 * 1024)
             throw new FormatException("The regex library exceeds 4 MB.");
-        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
+        string? directory = System.IO.Path.GetDirectoryName(Path);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
         string temporary = Path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -85,20 +87,51 @@ public static class RegexPresetEditing
 {
     internal static Regex Compile(string pattern)
     {
-        if (string.IsNullOrEmpty(pattern) || pattern.Length > 16000)
+        if (string.IsNullOrEmpty(pattern) || pattern.Length > RegexDebugger.MaxPatternLength)
             throw new FormatException("A preset regex must contain 1–16,000 characters.");
-        return new Regex(@"\A(?:" + pattern + @")\z", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
+        return new Regex(RegexDebugger.WrapFullEvent(pattern), RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
+    }
+    private static bool IsInsideCharacterClass(string pattern, int position)
+    {
+        bool inClass = false;
+        for (int i = 0; i < position && i < pattern.Length; i++)
+        {
+            char c = pattern[i];
+            if (c == '\\')
+            {
+                i++;
+                continue;
+            }
+            if (inClass)
+            {
+                if (c == ']')
+                    inClass = false;
+            }
+            else if (c == '[')
+            {
+                inClass = true;
+                if (i + 1 < position && pattern[i + 1] == '^')
+                    i++;
+                if (i + 1 < position && pattern[i + 1] == ']')
+                    i++;
+            }
+        }
+        return inClass;
     }
     public static string Replacement(string original, int start, int length, string pattern)
     {
         if (start < 0 || length <= 0 || start > original.Length - length || length > 250000)
             throw new FormatException("Select a nonempty text range in the regex editor (up to 250,000 characters).");
+        if (IsInsideCharacterClass(original, start))
+            throw new FormatException("Cannot replace text inside a character class [...].");
         if (!Compile(pattern).IsMatch(original.Substring(start, length)))
             throw new FormatException("The preset does not match the entire selected text. Nothing was replaced.");
         string replacement = "(?:" + pattern + ")";
+        string updated = original[..start] + replacement + original[(start + length)..];
+        if (updated.Length > RegexDebugger.MaxPatternLength)
+            throw new FormatException($"Replacing the selection exceeds the {RegexDebugger.MaxPatternLength:N0}-character regex limit.");
         // Validate in context too: a standalone preset may be invalid inside the selected expression.
-        _ = new Regex(original[..start] + replacement + original[(start + length)..],
-            RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
+        _ = new Regex(updated, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
         return replacement;
     }
 }

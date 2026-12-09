@@ -6,7 +6,7 @@ namespace ParserDesigner;
 /// <remarks>Document actions, analysis, highlighting and toolbar creation live in separate partial files.</remarks>
 internal sealed partial class MainForm : Form
 {
-    private readonly UndoRichTextBox message = new() { Dock = DockStyle.Fill, Font = new Font("Consolas", 11), DetectUrls = false, HideSelection = false, WordWrap = false };
+    private readonly UndoRichTextBox message = new() { Dock = DockStyle.Fill, Font = Theme.MonoLargeFont, DetectUrls = false, HideSelection = false, WordWrap = false };
     private readonly TextBox pattern = Editor();
     private readonly TextBox source = Editor();
     private readonly TextBox report = Editor();
@@ -34,6 +34,7 @@ internal sealed partial class MainForm : Form
     private readonly SemaphoreSlim worker = new(1, 1);
     private CancellationTokenSource? pending;
     private DebugResult? result;
+    private PropertiesDocument? analyzedDocument;
     private string analyzedText = "";
     private IReadOnlyList<RegexGroupRegion> groupRegions = [];
     private int? activeRegexGroup;
@@ -49,7 +50,7 @@ internal sealed partial class MainForm : Form
         WordWrap = false,
         ScrollBars = ScrollBars.Both,
         Dock = DockStyle.Fill,
-        Font = new Font("Consolas", 10),
+        Font = Theme.MonoFont,
         MaxLength = 0
     };
 
@@ -57,7 +58,6 @@ internal sealed partial class MainForm : Form
     {
         pattern.WordWrap = true;
         pattern.ScrollBars = ScrollBars.Vertical;
-        Text = "ArcSight Parser Designer — C#";
         Size = new Size(1380, 980);
         MinimumSize = new Size(960, 750);
         StartPosition = FormStartPosition.CenterScreen;
@@ -113,7 +113,7 @@ internal sealed partial class MainForm : Form
         timeout.ValueChanged += (_, _) => Schedule();
         debounce.Tick += (_, _) => { debounce.Stop(); _ = AnalyzeAsync(); };
         FormClosing += (_, e) => { if (!CanLeave()) e.Cancel = true; else { debounce.Stop(); pending?.Cancel(); } };
-        FormClosed += (_, _) => { debounce.Dispose(); pending?.Dispose(); };
+        FormClosed += (_, _) => debounce.Dispose();
         KeyPreview = true;
         KeyDown += (_, e) =>
         {
@@ -131,10 +131,11 @@ internal sealed partial class MainForm : Form
             }
         };
         loading = true;
-        source.Text = "# FlexConnector Regex Configuration File\r\nregex=status=(\\\\d+) message=(.*)\r\ntoken.count=2\r\ntoken[0].name=Status\r\ntoken[0].type=String\r\ntoken[1].name=Message\r\ntoken[1].type=String\r\nevent.deviceSeverity=Status\r\nevent.message=Message\r\nseverity.map.high.if.deviceSeverity=400..599\r\n";
+        source.Text = "# connector parser Regex Configuration File\r\nregex=status=(\\\\d+) message=(.*)\r\ntoken.count=2\r\ntoken[0].name=Status\r\ntoken[0].type=String\r\ntoken[1].name=Message\r\ntoken[1].type=String\r\nevent.deviceSeverity=Status\r\nevent.message=Message\r\nseverity.map.high.if.deviceSeverity=400..599\r\n";
         pattern.Text = new PropertiesDocument(source.Text).Get("regex");
         message.Text = "status=404 message=Resource missing";
         loading = false;
+        UpdateTitle();
         ((UndoTextBox)source).ResetHistory();
         ((UndoTextBox)pattern).ResetHistory();
         message.ResetHistory();
@@ -151,7 +152,7 @@ internal sealed partial class MainForm : Form
         HelpUi.Describe(full, "regex", "Require the entire message to match; otherwise the preview also finds partial matches.");
         HelpUi.Describe(trim, "regex", "Remove leading and trailing spaces and tabs in the preview. Positions remain relative to the original text.");
         HelpUi.Describe(timeout, "limits", "Time limit per regex operation in milliseconds. On timeout, simplify the expression or adjust the limit.");
-        Controls.Add(Theme.Header("PARSER STUDIO", "ArcSight FlexConnector  /  Configuration editor and regex debugger"));
+        Controls.Add(Theme.Header("PARSER STUDIO", "connector  /  Configuration editor and regex debugger"));
         Shown += (_, _) => { split.SplitterDistance = Math.Max(100, split.Height * 2 / 3); Schedule(); };
     }
 

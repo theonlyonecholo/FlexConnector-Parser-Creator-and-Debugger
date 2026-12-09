@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace ParserCore;
@@ -35,7 +36,7 @@ public static class TokenGenerator
             if (name.Length == 0)
             {
                 string baseName = regex.GroupNameFromNumber(group);
-                if (int.TryParse(baseName, out _))
+                if (int.TryParse(baseName, NumberStyles.None, CultureInfo.InvariantCulture, out _))
                     baseName = "Token" + group;
                 name = baseName;
                 int suffix = 2;
@@ -65,10 +66,10 @@ public static class TokenGenerator
             if (!key.StartsWith("token[", StringComparison.Ordinal))
                 return false;
             int end = key.IndexOf(']');
-            return end > 6 && int.TryParse(key.AsSpan(6, end - 6), out int index) && index >= tokens.Count;
+            return end > 6 && int.TryParse(key.AsSpan(6, end - 6), NumberStyles.None, CultureInfo.InvariantCulture, out int index) && index >= tokens.Count;
         });
         doc.Set("regex", pattern);
-        doc.Set("token.count", tokens.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        doc.Set("token.count", tokens.Count.ToString(CultureInfo.InvariantCulture));
         foreach (var token in tokens)
         {
             string prefix = $"token[{token.Index}].";

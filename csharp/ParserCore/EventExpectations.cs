@@ -15,17 +15,21 @@ public static class EventExpectations
         var suite = JsonSerializer.Deserialize<ExpectedEventSuite>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
         if (suite is null || suite.Version != 1 || suite.Cases is null || suite.Cases.Count is 0 or > 500 ||
             suite.Cases.Any(c => c is null || string.IsNullOrWhiteSpace(c.Name) || c.Log is null || c.Log.Length > 250000 ||
-                c.Fields is null || c.Fields.Count == 0 && (c.AbsentFields?.Length ?? 0) == 0 && c.Route is null))
+                c.Fields is null || (c.AbsentFields?.Any(string.IsNullOrWhiteSpace) ?? false) ||
+                c.Fields.Count == 0 && (c.AbsentFields?.Length ?? 0) == 0 && c.Route is null))
             throw new FormatException("Use Version 1 and 1–500 named cases, each with a Log and at least one field, absent-field or route assertion.");
         return suite;
     }
-    public static IReadOnlyList<EventCaseResult> Run(string source, string json, string? root = null, CancellationToken cancellation = default)
+    public static IReadOnlyList<EventCaseResult> Run(string source, string json, string? root = null,
+        CancellationToken cancellation = default, string? fileName = null)
     {
-        var output = new List<EventCaseResult>();
-        foreach (var test in Load(json).Cases)
+        var cases = Load(json).Cases;
+        var session = new EventPipelineSession(source, root, fileName);
+        var output = new List<EventCaseResult>(cases.Count);
+        foreach (var test in cases)
         {
             cancellation.ThrowIfCancellationRequested();
-            var actual = EventPipeline.Evaluate(source, test.Log, root, cancellation: cancellation);
+            var actual = session.Evaluate(test.Log, cancellation: cancellation);
             var differences = new List<string>();
             foreach (var expected in test.Fields)
                 if (!actual.Fields.TryGetValue(expected.Key, out var value))

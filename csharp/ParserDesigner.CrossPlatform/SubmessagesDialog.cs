@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using AvaloniaEdit;
 using ParserCore;
@@ -10,10 +11,13 @@ namespace ParserDesigner.CrossPlatform;
 /// <summary>Edits ordered submessage definitions while retaining unknown properties in the core model.</summary>
 internal sealed class SubmessagesDialog : Window
 {
-    private sealed record Node(int Message, int? Pattern, string Label)
+    private sealed record Node(int Message, int? Pattern, string Label, string Detail = "", bool Collapsed = false)
     {
         public override string ToString() => Label;
     }
+    // Definitions whose patterns are hidden in the sidebar. Search results always show matching patterns.
+    private readonly HashSet<int> collapsed = [];
+    internal const int AutoCollapsePatterns = 12;
     private readonly string source;
     private readonly SubmessageConfiguration model;
     private readonly ListBox nodes = new();
@@ -29,9 +33,8 @@ internal sealed class SubmessagesDialog : Window
     private readonly CaptureHighlighter painter;
     private readonly SemaphoreSlim worker = new(1);
     private CancellationTokenSource? pending;
-    private ParserResult? evaluated;
     private Node? selected;
-    private bool loading, closed;
+    private bool loading, closed, opened;
     private int revision;
     private readonly ListBox captures = new(), elements = new();
     private readonly TextBlock selectionTitle = Ui.Label("Select a pattern", 16), previewStatus = Ui.Label("Test the draft to inspect this pattern.");
@@ -40,6 +43,7 @@ internal sealed class SubmessagesDialog : Window
     private readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly TabControl previewTabs;
     private DebugResult? captureResult;
+    private IReadOnlyList<RegexGroupRegion> groupRegions = [];
     private IReadOnlyList<RegexElement> elementResults = [];
     private ElementDebugResult? elementPreview;
     private bool selectingElement;
@@ -53,9 +57,9 @@ internal sealed class SubmessagesDialog : Window
         this.source = source;
         model = SubmessageConfiguration.Load(source);
         search.PlaceholderText = "Search submessages…";
-        Ui.Setup(this, "Submessages · pattern workbench", 1280, 940);
-        MinWidth = 1000;
-        MinHeight = 760;
+        Ui.Setup(this, "Submessages · pattern workbench", 1180, 760);
+        MinWidth = 900;
+        MinHeight = 620;
         string[] declaredTokens = EventMapping.Tokens(source).Keys.ToArray();
         ComboBox TokenPicker(string value, string hint)
         {
@@ -96,17 +100,18 @@ internal sealed class SubmessagesDialog : Window
         {
             ["regex"] = "Decoded regex for the entire body. Highlights refresh after a typing pause. Click a group to locate its captured text.",
             ["fields"] = "Comma-separated event fields in group order. $1 is the first submessage group.",
-            ["types"] = "Comma-separated ArcSight types in field order. Not converted locally.",
+            ["types"] = "Comma-separated connector types in field order. Not converted locally.",
             ["formats"] = "Formats in field order. null means no format. Not evaluated locally.",
-            ["mappings"] = "ArcSight expressions in field order, separated by | by default. Not executed locally.",
+            ["mappings"] = "connector expressions in field order, separated by | by default. Not executed locally.",
             ["mappings.delimiter"] = "Custom mappings separator instead of |.",
             ["extramappings"] = "Additional event.field=expression assignments, separated by | by default.",
             ["extramappings.delimiter"] = "Custom extramappings separator instead of |."
         };
         foreach (var (key, hint) in hints)
         {
-            var input = Ui.Editor();
-            input.Height = key == "regex" ? 90 : 60;
+            var input = key == "regex" ? Ui.RegexEditor() : Ui.Editor();
+            input.MinHeight = 48;
+            input.Height = key == "regex" ? 60 : 52;
             Ui.Tip(input, hint);
             fields[key] = input;
             if (key != "regex")
@@ -117,7 +122,7 @@ internal sealed class SubmessagesDialog : Window
             input.TextChanged += (_, _) => Changed();
         }
         mappings.Children.Insert(0, Ui.Bar(
-            Ui.AsyncButton("Choose ArcSight field…", () => Ui.Guard(this, ChooseFieldAsync),
+            Ui.AsyncButton("Choose event field…", () => Ui.Guard(this, ChooseFieldAsync),
                 "Replace the comma-separated field at the caret, or append at the end. Field order corresponds to mappings or capture groups.")));
         fields["regex"].TextArea.Caret.PositionChanged += (_, _) => HighlightGroup();
         var tools = Ui.Bar(
@@ -157,29 +162,83 @@ internal sealed class SubmessagesDialog : Window
         };
         var controls = Ui.Bar(Ui.AsyncButton("Test preview (F5)", RunPreviewAsync, "F5: test routing and the selected pattern independently."),
             Ui.AsyncButton("Regex presets…", () => Ui.Guard(this, () => RegexEditorActions.PresetsAsync(this, fields["regex"]))),
+            Ui.AsyncButton("Check duplicates", CheckDuplicatesAsync, "Find identical regexes within each definition."),
             Ui.AsyncButton("Group selection", () => Ui.Guard(this, () => { RegexEditorActions.Group(fields["regex"]); return Task.CompletedTask; }), "Wrap the selection in a capturing group. Review field mappings after group numbers change."),
             Ui.Button("Previous element", () => MoveElement(-1)), Ui.Button("Next element", () => MoveElement(1)), automatic);
-        // Keep the editor's normal minimum height: a viewport shorter than the caret
-        // scroll margin can recurse between selection and scrolling on Linux.
-        selectionTitle.MaxHeight = 42;
+        // Keep editors tall enough for Linux caret scroll margins while fitting compact remote screens.
+        idPreview.MinHeight = 60;
+        idPreview.Height = 60;
+        sample.MinHeight = 60;
+        sample.Height = 60;
+        selectionTitle.MaxHeight = 22;
         selectionTitle.TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis;
-        var right = Ui.Rows("Auto,Auto,60,Auto,65,Auto,75,Auto,Auto,*",
-            selectionTitle, idStatus, idPreview, bodyStatus, sample,
+        var extractedInputs = Ui.Columns("1*,2*",
+            Ui.Stack(idStatus, idPreview),
+            Ui.Stack(bodyStatus, sample));
+        var right = Ui.Rows("Auto,Auto,Auto,60,Auto,Auto,*",
+            selectionTitle, extractedInputs,
             Ui.Label("SELECTED REGEX · click a group or use Regex elements; long expressions wrap"), fields["regex"],
-            controls, new ScrollViewer { MaxHeight = 65, Content = Ui.Stack(routeStatus, previewStatus) }, previewTabs);
-        var navigationHelp = Ui.Label("Select a pattern to edit.\nPatterns are tried in order.");
-        Ui.Tip(navigationHelp, "Default = no messageid property; tries its patterns for unknown IDs. App limits: 1,000 definitions; 1,000 patterns per definition; 5,000 patterns total.");
-        var navigation = Ui.Rows("Auto,Auto,Auto,Auto,Auto,*", Ui.Label("Definitions & pattern order", 16),
-            tools, Ui.Stack(Ui.Label("Message ID"), messageId, fallback), search,
-            navigationHelp, nodes);
+            controls, new ScrollViewer { MaxHeight = 36, Content = Ui.Stack(routeStatus, previewStatus) }, previewTabs);
+        right.RowSpacing = 3;
+        var navigationTitle = Ui.Label("Definitions", 14);
+        navigationTitle.FontWeight = Avalonia.Media.FontWeight.SemiBold;
+        const string navigationHint = "Select a pattern to edit. Definitions and patterns are tried in order.\nDouble-click a definition, or press Left/Right, to collapse or expand its patterns.\nDefault = no messageid property; tries its patterns for unknown IDs. App limits: 1,000 definitions; 1,000 patterns per definition; 5,000 patterns total.";
+        Ui.Tip(navigationTitle, navigationHint);
+        Ui.Tip(nodes, navigationHint);
+        var toggleAll = Ui.Button("Collapse all", ToggleAll, "Collapse or expand every definition. The selected pattern stays visible.");
+        toggleAllButton = toggleAll;
+        var navigation = Ui.Rows("Auto,Auto,Auto,Auto,*", Ui.Columns("*,Auto", navigationTitle, toggleAll),
+            tools, Ui.Stack(Ui.Label("Message ID"), messageId, fallback), search, nodes);
+        // A quieter sidebar: smaller commands and tighter rows than the editing area.
+        navigation.Styles.Add(new Avalonia.Styling.Style(s => s.OfType<Button>().Class("action"))
+        {
+            Setters =
+            {
+                new Avalonia.Styling.Setter(MinHeightProperty, 26d),
+                new Avalonia.Styling.Setter(Button.PaddingProperty, new Thickness(6, 1)),
+                new Avalonia.Styling.Setter(Button.FontSizeProperty, 12d)
+            }
+        });
+        navigation.Styles.Add(new Avalonia.Styling.Style(s => s.OfType<ListBoxItem>())
+        {
+            Setters = { new Avalonia.Styling.Setter(ListBoxItem.PaddingProperty, new Thickness(8, 3)) }
+        });
+        nodes.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<Node?>((node, _) => NodeView(node));
+        nodes.DoubleTapped += (_, _) => { if (nodes.SelectedItem is Node { Pattern: null } node) SetCollapsed(node.Message, !collapsed.Contains(node.Message)); };
+        // Tunnel so Left/Right toggle definitions before the list's own keyboard navigation.
+        nodes.AddHandler(KeyDownEvent, (object? _, KeyEventArgs e) =>
+        {
+            if (nodes.SelectedItem is not Node node || e.Key is not (Key.Left or Key.Right))
+                return;
+            e.Handled = true;
+            if (e.Key == Key.Right)
+                SetCollapsed(node.Message, false);
+            else if (node.Pattern is null)
+                SetCollapsed(node.Message, true);
+            else
+            {
+                Store();
+                collapsed.Add(node.Message);
+                Refresh(node.Message, null);
+            }
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        int totalPatterns = model.Messages.Sum(m => m.Patterns.Count);
+        if (totalPatterns > AutoCollapsePatterns)
+            for (int i = 0; i < model.Messages.Count; i++)
+                if (i != Math.Max(0, selectedMessage))
+                    collapsed.Add(i);
+        var topTokens = Ui.Columns("Auto,*,Auto,*,Auto",
+            Ui.Label("Body token"), body, Ui.Label("Message ID token"), idToken, trim);
+        var layout = Ui.Rows("Auto,*,Auto",
+            topTokens,
+            Ui.Columns("220,*", Ui.Card(navigation), Ui.Card(right)),
+            Ui.Bar(Ui.AsyncButton("Apply to configuration", () => Ui.Guard(this, () => { Close(BuildSource()); return Task.CompletedTask; })),
+                Ui.Button("Cancel", () => Close()), Ui.Help(this, "submessages")));
+        layout.RowSpacing = 6;
         Content = new Border
         {
-            Padding = new Thickness(16),
-            Child = Ui.Rows("Auto,*,Auto",
-            Ui.Columns("*,*,Auto", Ui.Stack(Ui.Label("Body token"), body), Ui.Stack(Ui.Label("Message ID token (optional)"), idToken), trim),
-            Ui.Columns("250,*", Ui.Card(navigation), Ui.Card(right)),
-            Ui.Bar(Ui.AsyncButton("Apply to configuration", () => Ui.Guard(this, () => { Close(BuildSource()); return Task.CompletedTask; })),
-                Ui.Button("Cancel", () => Close()), Ui.Help(this, "submessages")))
+            Padding = new Thickness(10),
+            Child = layout
         };
         nodes.SelectionChanged += (_, _) => SelectNode();
         search.PropertyChanged += (_, e) =>
@@ -199,13 +258,13 @@ internal sealed class SubmessagesDialog : Window
         originalLog.TextChanged += (_, _) => InputChanged();
         captures.SelectionChanged += (_, _) => { if (captures.SelectedItem is CaptureItem item) HighlightCapture(item.Row); };
         elements.SelectionChanged += (_, _) => SelectElement();
-        automatic.IsCheckedChanged += (_, _) => { debounce.Stop(); if (automatic.IsChecked == true) debounce.Start(); };
+        automatic.IsCheckedChanged += (_, _) => { debounce.Stop(); if (opened && automatic.IsChecked == true) debounce.Start(); };
         debounce.Tick += async (_, _) => { debounce.Stop(); await RunPreviewAsync(); };
         KeyDown += async (_, e) => { if (e.Key == Key.F5) { e.Handled = true; await RunPreviewAsync(); } };
         Closed += (_, _) => { closed = true; debounce.Stop(); pending?.Cancel(); };
         Ui.HelpKey(this, "submessages");
         Refresh(selectedMessage >= 0 ? selectedMessage : 0, selectedPattern >= 0 ? selectedPattern : 0);
-        Opened += async (_, _) => await RunPreviewAsync();
+        Opened += async (_, _) => { opened = true; await RunPreviewAsync(); };
     }
     private void Changed()
     {
@@ -214,8 +273,8 @@ internal sealed class SubmessagesDialog : Window
         revision++;
         debounce.Stop();
         pending?.Cancel();
-        evaluated = null;
         captureResult = null;
+        groupRegions = [];
         elementResults = [];
         elementPreview = null;
         captures.ItemsSource = null;
@@ -226,7 +285,7 @@ internal sealed class SubmessagesDialog : Window
         previewStatus.Text = automatic.IsChecked == true ? "Draft changed. Updating routing and highlights…" : "Draft changed. Press F5 to refresh routing and highlights.";
         result.Text = "Draft changed. Test again to refresh the route and field highlights.";
         routeStatus.Text = "Actual route: preview out of date";
-        if (!closed && automatic.IsChecked == true)
+        if (opened && !closed && automatic.IsChecked == true)
             debounce.Start();
     }
     private void InputChanged()
@@ -238,7 +297,7 @@ internal sealed class SubmessagesDialog : Window
         idPreview.Text = "";
         idStatus.Text = "MESSAGE ID INPUT · extracting selected token…";
         bodyStatus.Text = "SUBMESSAGE INPUT · extracting selected token…";
-        if (!closed)
+        if (opened && !closed)
             debounce.Start();
     }
     private void Store()
@@ -297,27 +356,95 @@ internal sealed class SubmessagesDialog : Window
         }
         finally { loading = false; }
     }
+    private static string Snippet(string regex)
+    {
+        string flat = regex.Replace("\r", " ").Replace("\n", " ").Trim();
+        return flat.Length == 0 ? "(empty regex)" : flat.Length > 48 ? flat[..48] + "…" : flat;
+    }
+    private static Control NodeView(Node? node)
+    {
+        if (node is null)
+            return new TextBlock();
+        var detail = new TextBlock { Text = node.Detail, FontSize = 11.5, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
+        Appearance.Use(detail, TextBlock.ForegroundProperty, Appearance.MutedText);
+        if (node.Pattern is null)
+        {
+            var title = new TextBlock
+            {
+                Text = (node.Collapsed ? "▸ " : "▾ ") + node.Label,
+                FontWeight = Avalonia.Media.FontWeight.SemiBold,
+                TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis
+            };
+            return new StackPanel { Children = { title, detail } };
+        }
+        detail.FontFamily = Ui.Mono;
+        detail.FontSize = 11;
+        var name = new TextBlock { Text = node.Label, FontSize = 12.5 };
+        return new StackPanel { Margin = new Thickness(16, 0, 0, 0), Children = { name, detail } };
+    }
+    private Button? toggleAllButton;
+    // True when every definition other than the selected one hides its patterns; the button then offers Expand all.
+    private bool OthersCollapsed => model.Messages.Count > 1 &&
+        Enumerable.Range(0, model.Messages.Count).Where(i => i != selected?.Message).All(collapsed.Contains);
+    private void SetCollapsed(int message, bool value)
+    {
+        if (value ? !collapsed.Add(message) : !collapsed.Remove(message))
+            return;
+        Store();
+        int? pattern = selected?.Message == message && !value ? selected.Pattern : null;
+        Refresh(message, value ? null : pattern ?? (model.Messages[message].Patterns.Count > 0 ? 0 : null));
+    }
+    private void ToggleAll()
+    {
+        Store();
+        bool collapse = !OthersCollapsed;
+        collapsed.Clear();
+        if (collapse)
+            for (int i = 0; i < model.Messages.Count; i++)
+                if (i != selected?.Message)
+                    collapsed.Add(i);
+        Refresh(selected?.Message ?? 0, selected?.Pattern);
+    }
+    /// <summary>Keeps collapse state attached to definitions when they move or are removed.</summary>
+    private void RemapCollapsed(Func<int, int?> map)
+    {
+        var next = collapsed.Select(map).OfType<int>().ToArray();
+        collapsed.Clear();
+        collapsed.UnionWith(next);
+    }
     private void Refresh(int message, int? pattern)
     {
+        // Navigating to a pattern always reveals it.
+        if (pattern is not null)
+            collapsed.Remove(message);
         loading = true;
-        var items = new List<Node>();
-        for (int i = 0; i < model.Messages.Count; i++)
+        try
         {
-            string query = search.Text?.Trim() ?? "";
-            var definition = model.Messages[i];
-            bool definitionMatches = $"submessage[{i}] {definition.MessageId ?? "DEFAULT"}".Contains(query, StringComparison.OrdinalIgnoreCase);
-            var visiblePatterns = Enumerable.Range(0, definition.Patterns.Count).Where(p =>
-                definitionMatches || $"pattern[{p}] {string.Join(" ", definition.Patterns[p].Values)}".Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (!definitionMatches && visiblePatterns.Length == 0)
-                continue;
-            items.Add(new(i, null, $"submessage[{i}] · {model.Messages[i].MessageId ?? "DEFAULT"}"));
-            foreach (int p in visiblePatterns)
-                items.Add(new(i, p, $"    pattern[{p}]"));
+            var items = new List<Node>();
+            for (int i = 0; i < model.Messages.Count; i++)
+            {
+                string query = search.Text?.Trim() ?? "";
+                var definition = model.Messages[i];
+                bool definitionMatches = $"submessage[{i}] {definition.MessageId ?? "DEFAULT"}".Contains(query, StringComparison.OrdinalIgnoreCase);
+                var visiblePatterns = Enumerable.Range(0, definition.Patterns.Count).Where(p =>
+                    definitionMatches || $"pattern[{p}] {string.Join(" ", definition.Patterns[p].Values)}".Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (!definitionMatches && visiblePatterns.Length == 0)
+                    continue;
+                bool hidden = query.Length == 0 && collapsed.Contains(i);
+                int count = definition.Patterns.Count;
+                items.Add(new(i, null, $"submessage[{i}] · {definition.MessageId ?? "DEFAULT"}",
+                    (definition.MessageId is null ? "default · " : "") + (count == 1 ? "1 pattern" : $"{count} patterns"), hidden));
+                if (!hidden)
+                    foreach (int p in visiblePatterns)
+                        items.Add(new(i, p, $"pattern[{p}]", Snippet(definition.Patterns[p].GetValueOrDefault("regex", ""))));
+            }
+            nodes.ItemsSource = items;
+            selected = items.FirstOrDefault(n => n.Message == message && n.Pattern == pattern) ?? items.FirstOrDefault();
+            nodes.SelectedItem = selected;
+            if (toggleAllButton is not null)
+                toggleAllButton.Content = OthersCollapsed ? "Expand all" : "Collapse all";
         }
-        nodes.ItemsSource = items;
-        selected = items.FirstOrDefault(n => n.Message == message && n.Pattern == pattern) ?? items.FirstOrDefault();
-        nodes.SelectedItem = selected;
-        loading = false;
+        finally { loading = false; }
         LoadNode();
         Changed();
     }
@@ -353,7 +480,10 @@ internal sealed class SubmessagesDialog : Window
         if (selected.Pattern is int p)
             model.Messages[index].Patterns.RemoveAt(p);
         else
+        {
             model.Messages.RemoveAt(index);
+            RemapCollapsed(i => i == index ? null : i > index ? i - 1 : i);
+        }
         selected = null;
         Refresh(Math.Min(index, model.Messages.Count - 1), null);
     }
@@ -378,9 +508,19 @@ internal sealed class SubmessagesDialog : Window
             if (target < 0 || target >= model.Messages.Count)
                 return;
             (model.Messages[m], model.Messages[target]) = (model.Messages[target], model.Messages[m]);
+            RemapCollapsed(i => i == m ? target : i == target ? m : i);
             Refresh(target, null);
         }
     }
+    private async Task CheckDuplicatesAsync()
+    {
+        Store();
+        var duplicates = model.DuplicatePatternDiagnostics().ToArray();
+        await Ui.Ask(this, "Duplicate submessage patterns", duplicates.Length == 0
+            ? "No identical regexes within a single submessage."
+            : string.Join("\n\n", duplicates), "Close");
+    }
+
     internal string BuildSource(bool validate = true)
     {
         Store();
@@ -390,10 +530,10 @@ internal sealed class SubmessagesDialog : Window
     {
         debounce.Stop();
         string configuration = BuildSource(validate: false), text = originalLog.Text;
+        string patternText = fields["regex"].Text;
         int message = selected?.Message ?? -1, pattern = selected?.Pattern ?? -1;
         string[] names = fields["fields"].Text.Split(',');
         pending?.Cancel();
-        pending?.Dispose();
         pending = new();
         var cancellation = pending.Token;
         int current = ++revision;
@@ -407,7 +547,6 @@ internal sealed class SubmessagesDialog : Window
         finally { worker.Release(); }
         if (closed || current != revision || cancellation.IsCancellationRequested)
             return;
-        evaluated = debug.Route;
         idPreview.Text = debug.IdValue ?? "";
         idStatus.Text = "MESSAGE ID INPUT · " + debug.IdStatus;
         sample.Text = debug.BodyText ?? "";
@@ -442,6 +581,7 @@ internal sealed class SubmessagesDialog : Window
             };
         routeStatus.Text = "Actual route: " + debug.Route.Route + " · " + debug.Route.State;
         captureResult = debug.Captures;
+        groupRegions = RegexGroupMap.Build(patternText);
         elementResults = debug.Elements?.Elements ?? [];
         elementPreview = debug.Elements;
         result.Text = "ACTUAL ROUTE: " + debug.Route.Route + "\n" + debug.Route.Description + "\n"
@@ -471,20 +611,30 @@ internal sealed class SubmessagesDialog : Window
         int caret = fields["regex"].CaretOffset;
         if (previewTabs.SelectedIndex == 1 || elementPreview?.IsPartial == true)
         {
-            var element = elementResults.Where(e => e.Start <= caret && caret < e.Start + e.Length).OrderBy(e => e.Length).FirstOrDefault();
-            if (element is not null)
+            int selectedIndex = -1;
+            int bestLength = int.MaxValue;
+            for (int i = 0; i < elementResults.Count; i++)
+            {
+                var e = elementResults[i];
+                if (e.Start <= caret && caret < e.Start + e.Length && e.Length < bestLength)
+                {
+                    bestLength = e.Length;
+                    selectedIndex = i;
+                }
+            }
+            if (selectedIndex >= 0)
             {
                 selectingElement = true;
                 try
                 {
-                    elements.SelectedIndex = elementResults.ToList().IndexOf(element);
+                    elements.SelectedIndex = selectedIndex;
                 }
                 finally { selectingElement = false; }
                 SelectElement(selectRegex: false);
             }
             return;
         }
-        var group = RegexGroupMap.At(RegexGroupMap.Build(fields["regex"].Text), caret);
+        var group = RegexGroupMap.At(groupRegions, caret);
         Paint(group?.Number);
         if (group is null)
         {
@@ -533,7 +683,7 @@ internal sealed class SubmessagesDialog : Window
             Locate(row.Index, row.Length);
         else
             sample.Select(0, 0);
-        previewStatus.Text = row.Success ? $"Group {row.Group}: position {row.Index}, length {row.Length}. Raw value; no ArcSight conversion." : $"Group {row.Group}: no capture.";
+        previewStatus.Text = row.Success ? $"Group {row.Group}: position {row.Index}, length {row.Length}. Raw value; no connector conversion." : $"Group {row.Group}: no capture.";
     }
     private void Locate(int index, int length)
     {

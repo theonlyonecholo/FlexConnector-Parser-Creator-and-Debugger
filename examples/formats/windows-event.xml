@@ -1,0 +1,26 @@
+<Events>
+  <Event>
+    <System>
+      <EventID>4624</EventID>
+      <TimeCreated SystemTime="2026-10-20T12:00:00Z" />
+      <Computer>dc01.example.local</Computer>
+    </System>
+    <EventData>
+      <TargetUserName>alice</TargetUserName>
+      <IpAddress>192.0.2.15</IpAddress>
+      <LogonType>10</LogonType>
+    </EventData>
+  </Event>
+  <Event>
+    <System>
+      <EventID>4625</EventID>
+      <TimeCreated SystemTime="2026-10-20T12:05:00Z" />
+      <Computer>dc01.example.local</Computer>
+    </System>
+    <EventData>
+      <TargetUserName>mallory</TargetUserName>
+      <IpAddress>198.51.100.77</IpAddress>
+      <LogonType>3</LogonType>
+    </EventData>
+  </Event>
+</Events>

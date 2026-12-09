@@ -16,11 +16,24 @@ internal sealed class MappingDialog : Window
     private readonly TextBlock fieldDetails = Ui.Label("Select a field to see its type, length and restrictions.");
     public MappingDialog(string source, string sample = "", string? pattern = null, System.Text.RegularExpressions.RegexOptions options = 0, bool full = false, bool trim = false, int timeoutMs = 250, EventFieldCatalog? catalogStore = null)
     {
-        catalogStore ??= new EventFieldCatalog(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ArcSightParserDesigner", "event-fields.json"));
-        var catalog = catalogStore.Load();
-        var localFields = catalogStore.LoadOverrides().Select(f => f.Field).ToHashSet(StringComparer.Ordinal);
+        catalogStore ??= new EventFieldCatalog(Ui.LocalDataPath("event-fields.json"));
+        Dictionary<string, EventFieldDefinition> catalog = [];
+        HashSet<string> localFields = [];
+        Dictionary<string, string> fieldTypes = [];
+        void LoadCatalog()
+        {
+            var overrides = catalogStore.LoadOverrides();
+            localFields = overrides.Select(f => f.Field).ToHashSet(StringComparer.Ordinal);
+            var merged = EventFieldCatalog.BuiltIn.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+            foreach (var item in overrides)
+                merged[item.Field] = item;
+            catalog = merged;
+            fieldTypes = catalog.ToDictionary(p => p.Key, p => p.Value.Type, StringComparer.Ordinal);
+        }
+        LoadCatalog();
+        string[] declaredTokenNames = EventMapping.Tokens(source).Keys.ToArray();
         Ui.Setup(this, "Event mapping", 1100, 760);
+        MinHeight = 540;
         var table = new StackPanel { Spacing = 6 };
         var values = new Dictionary<string, string>();
         string previewStatus = "Loading sample preview…";
@@ -46,13 +59,17 @@ internal sealed class MappingDialog : Window
             target.Text = text.Length > 120 ? text[..120] + "…" : text;
             Ui.Tip(target, text[..Math.Min(2000, text.Length)]);
         }
-        table.Children.Add(Ui.Columns("*,2*,2*,110", Ui.Label("Event field"), Ui.Label("Token / expression"), Ui.Label("Message snippet"), Ui.Label("")));
+        table.Children.Add(Ui.Columns("*,2*,2*,110", Ui.Label("Event field / additional data"), Ui.Label("Token / expression"), Ui.Label("Message snippet"), Ui.Label("")));
         var diagnostics = Ui.Label("");
-        var field = Ui.Input("", "Target event.fieldName. Choose from the catalog or enter a custom field.");
+        var field = Ui.Input("", "Target event.fieldName or additionaldata.name. Choose from the catalog or enter a custom field.");
         fields.ItemsSource = catalog.Values.OrderBy(f => f.Field, StringComparer.Ordinal).ToArray();
         void Describe(string key)
         {
-            fieldDetails.Text = catalog.TryGetValue(key, out var definition)
+            fieldDetails.Text = EventMapping.IsAdditionalDataField(key)
+                ? "Additional data · vendor-specific name=value pair sent with the event (not a schema field).\nThe connector keeps the value as text; additionaldata.enabled=false drops these entries."
+                : key == EventMapping.AdditionalDataPrefix
+                ? "Type the additional data name after additionaldata. (letters, digits, _, - or .)."
+                : catalog.TryGetValue(key, out var definition)
                 ? $"{definition.Type} · Documented length: {definition.Length} · {(localFields.Contains(key) ? "Local definition / override" : "Vendor documentation")}\n{definition.Restrictions}\nSource: {definition.Source}"
                 : "Field is not in the catalog. Use Manage fields to define its type and limitations.";
         }
@@ -66,7 +83,7 @@ internal sealed class MappingDialog : Window
             }
         };
         var mode = new ComboBox { ItemsSource = new[] { "Token", "Constant", "Expression" }, SelectedIndex = 0 };
-        var value = Ui.Input("", "Token name, literal constant or decoded ArcSight expression.");
+        var value = Ui.Input("", "Token name, literal constant or decoded connector expression.");
         var draftSnippet = Ui.Label("");
         value.TextChanged += (_, _) => UpdateSnippet(draftSnippet, value.Text ?? "");
         var tokenSearch = Ui.Input("", "Search token names or captured sample text.");
@@ -76,7 +93,7 @@ internal sealed class MappingDialog : Window
         void FilterTokens()
         {
             string query = tokenSearch.Text ?? "";
-            tokens.ItemsSource = EventMapping.Tokens(source).Keys
+            tokens.ItemsSource = declaredTokenNames
                 .Select(n => new TokenChoice(n, Preview(n).Replace("\r", " ").Replace("\n", " ")))
                 .Where(t => t.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || t.Snippet.Contains(query, StringComparison.OrdinalIgnoreCase))
                 .Select(t => t with { Snippet = t.Snippet.Length > 65 ? t.Snippet[..65] + "…" : t.Snippet }).ToArray();
@@ -85,20 +102,26 @@ internal sealed class MappingDialog : Window
         tokens.SelectionChanged += (_, _) => { if (tokens.SelectedItem is TokenChoice token) { value.Text = token.Name; mode.SelectedIndex = 0; } };
         FilterTokens();
         void Diagnose() => diagnostics.Text = string.Join("\n", EventMapping.Warnings(source, rows.Select(r => new EventAssignment(r.Field.Text ?? "", r.Expression.Text ?? "")).ToArray(),
-            catalog.ToDictionary(p => p.Key, p => p.Value.Type, StringComparer.Ordinal)));
+            fieldTypes));
+        var additionalData = Ui.Button("Additional data", () =>
+        {
+            fields.SelectedItem = null;
+            field.Text = EventMapping.AdditionalDataPrefix;
+            field.Focus();
+            field.CaretIndex = field.Text.Length;
+        }, "Start an additionaldata.name target for a vendor-specific value.");
         var manage = Ui.AsyncButton("Manage fields…", () => Ui.Guard(this, async () =>
         {
             await new FieldCatalogDialog(catalogStore, field.Text).ShowDialog(this);
-            catalog = catalogStore.Load();
-            localFields = catalogStore.LoadOverrides().Select(f => f.Field).ToHashSet(StringComparer.Ordinal);
+            LoadCatalog();
             fields.ItemsSource = catalog.Values.OrderBy(f => f.Field, StringComparer.Ordinal).ToArray();
             Describe(field.Text ?? "");
             Diagnose();
         }));
         void Add(string target, string expression)
         {
-            var f = Ui.Input(target, "Target event field. Duplicate fields are rejected when applying.");
-            var e = Ui.Input(expression, "Decoded token reference or ArcSight expression; not executed in the preview.");
+            var f = Ui.Input(target, "Target event.fieldName or additionaldata.name. Duplicate fields are rejected when applying.");
+            var e = Ui.Input(expression, "Decoded token reference or connector expression; not executed in the preview.");
             MappingRow? row = null;
             var snippet = Ui.Label("");
             UpdateSnippet(snippet, expression);
@@ -111,6 +134,13 @@ internal sealed class MappingDialog : Window
         }
         foreach (var assignment in EventMapping.Load(source))
             Add(assignment.Field, assignment.Expression);
+        void ClearDraft()
+        {
+            field.Text = "";
+            value.Text = "";
+            fields.SelectedItem = null;
+            tokens.SelectedItem = null;
+        }
         var add = Ui.AsyncButton("Add / update", () => Ui.Guard(this, () =>
         {
             string target = field.Text ?? "", expression = mode.SelectedIndex == 1 ? EventMapping.Constant(value.Text ?? "") : value.Text ?? "";
@@ -120,19 +150,19 @@ internal sealed class MappingDialog : Window
                 existing.Expression.Text = expression;
             else
                 Add(target, expression);
-            field.Text = "";
-            value.Text = "";
+            ClearDraft();
             Diagnose();
             return Task.CompletedTask;
         }));
+        var clearDraft = Ui.Button("Clear draft", ClearDraft, "Clear the draft field and value inputs.");
         Content = new Border
         {
             Padding = new Thickness(18),
             Child = Ui.Rows("Auto,Auto,Auto,*,Auto,Auto",
-            Ui.Label("Assign tokens, constants or expressions to event fields. Add the draft to the table, then apply.\nSnippets use the first match of the working regex against Message (last repeated capture). Hover for more text.\nValues are raw, before type/format conversion. String constants are shown; other ArcSight operations are not executed."),
-            Ui.Stack(Ui.Bar(fields, manage, tokenSearch, tokens), Ui.Columns("*,140,2*", field, mode, value), draftSnippet),
-            Ui.Stack(Ui.Bar(add), new ScrollViewer { MaxHeight = 130, Content = fieldDetails }),
-            new ScrollViewer { Content = table }, new ScrollViewer { MaxHeight = 120, Content = diagnostics },
+            Ui.Label("Assign tokens, constants or expressions to event fields or additionaldata.name entries. Add the draft to the table, then apply.\nSnippets use the first match of the working regex against Message (last repeated capture). Hover for more text.\nValues are raw, before type/format conversion. String constants are shown; other connector operations are not executed."),
+            Ui.Stack(Ui.Bar(fields, manage, additionalData, tokenSearch, tokens), Ui.Columns("*,140,2*", field, mode, value), draftSnippet),
+            Ui.Stack(Ui.Bar(add, clearDraft), new ScrollViewer { MaxHeight = 78, Content = fieldDetails }),
+            new ScrollViewer { Content = table }, new ScrollViewer { MaxHeight = 88, Content = diagnostics },
             Ui.Bar(Ui.AsyncButton("Apply to configuration", () => Ui.Guard(this, () =>
             {
                 if (!string.IsNullOrEmpty(field.Text) || !string.IsNullOrEmpty(value.Text))
@@ -143,20 +173,64 @@ internal sealed class MappingDialog : Window
         };
         Diagnose();
         bool closed = false;
-        Closed += (_, _) => closed = true;
+        var previewCancellation = new CancellationTokenSource();
+        Closed += (_, _) => { closed = true; previewCancellation.Cancel(); };
         Opened += async (_, _) =>
         {
-            var doc = new PropertiesDocument(source);
-            var result = await Task.Run(() => RegexDebugger.Analyze(pattern ?? doc.Get("regex"), sample, options, full, trim, timeoutMs));
-            if (closed)
-                return;
-            foreach (var capture in result.Rows.Where(r => r.Match == 1 && r.Group > 0 && r.Success))
-                values[doc.Get($"token[{capture.Group - 1}].name")] = capture.Value;
-            previewStatus = result.Error ?? (result.Matches.Count == 0 ? "No sample match" : "No captured token with this name");
-            FilterTokens();
-            foreach (var row in rows)
-                UpdateSnippet(row.Snippet, row.Expression.Text ?? "");
-            UpdateSnippet(draftSnippet, value.Text ?? "");
+            try
+            {
+                var doc = new PropertiesDocument(source);
+                string family = ParserInspection.Inspect(source).Family;
+                if (family == "JSON")
+                {
+                    var jsonResult = await Task.Run(() => new JsonParserEvaluator(source).Evaluate(sample, previewCancellation.Token), previewCancellation.Token);
+                    if (closed || previewCancellation.IsCancellationRequested)
+                        return;
+                    if (jsonResult.Events.FirstOrDefault() is { } firstEvent)
+                        foreach (var token in firstEvent.Tokens.Where(t => t.Found))
+                            values[token.Name] = token.Value ?? "";
+                    previewStatus = jsonResult.Error ?? (jsonResult.Success ? "No extracted JSON token with this name" : jsonResult.Status);
+                }
+                else if (family is "Delimited" or "Key-value" or "XML" or "Database")
+                {
+                    StructuredEvaluationResult structuredResult = await Task.Run(() => family switch
+                    {
+                        "Delimited" => new DelimitedParserEvaluator(source).Evaluate(sample, previewCancellation.Token),
+                        "Key-value" => new KeyValueParserEvaluator(source).Evaluate(sample, previewCancellation.Token),
+                        "XML" => new XmlParserEvaluator(source).Evaluate(sample, previewCancellation.Token),
+                        _ => new DatabaseParserEvaluator(source).Evaluate(sample, previewCancellation.Token)
+                    }, previewCancellation.Token);
+                    if (closed || previewCancellation.IsCancellationRequested)
+                        return;
+                    if (structuredResult.Events.FirstOrDefault() is { } firstEvent)
+                        foreach (var token in firstEvent.Tokens.Where(t => t.Found))
+                            values[token.Name] = token.Value ?? "";
+                    previewStatus = structuredResult.Error ?? (structuredResult.Success ? $"No extracted {family} token with this name" : structuredResult.Status);
+                }
+                else
+                {
+                    var result = await Task.Run(() => RegexDebugger.Analyze(pattern ?? doc.Get("regex"), sample, options, full, trim, timeoutMs, previewCancellation.Token), previewCancellation.Token);
+                    if (closed || previewCancellation.IsCancellationRequested)
+                        return;
+                    foreach (var capture in result.Rows.Where(r => r.Match == 1 && r.Group > 0 && r.Success))
+                        values[doc.Get($"token[{capture.Group - 1}].name")] = capture.Value;
+                    previewStatus = result.Error ?? (result.Matches.Count == 0 ? "No sample match" : "No captured token with this name");
+                }
+                FilterTokens();
+                foreach (var row in rows)
+                    UpdateSnippet(row.Snippet, row.Expression.Text ?? "");
+                UpdateSnippet(draftSnippet, value.Text ?? "");
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                if (closed)
+                    return;
+                previewStatus = "Preview unavailable: " + ex.Message;
+                foreach (var row in rows)
+                    UpdateSnippet(row.Snippet, row.Expression.Text ?? "");
+                UpdateSnippet(draftSnippet, value.Text ?? "");
+            }
         };
         Ui.HelpKey(this, "mapping");
     }

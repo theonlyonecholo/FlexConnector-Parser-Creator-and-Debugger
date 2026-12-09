@@ -1,8 +1,7 @@
+using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Media;
 using ParserCore;
-using System.Text.RegularExpressions;
 
 namespace ParserDesigner.CrossPlatform;
 
@@ -11,11 +10,12 @@ internal sealed class TokensDialog : Window
     private sealed record TokenRow(TokenDefinition Original, TextBox Name, ComboBox Type, TextBox Format, TextBlock Snippet);
     private readonly List<TokenRow> rows = [];
     private readonly CancellationTokenSource cancellation = new();
+    private bool closed;
 
     public TokensDialog(string source, string pattern, string sample, RegexOptions options, bool entire, bool trim, int timeout)
     {
-        Ui.Setup(this, "Tokens from regex", 1180, 760);
-        MinWidth = 960;
+        Ui.Setup(this, "Tokens from regex", 1120, 720);
+        MinWidth = 760;
         var draft = TokenGenerator.Draft(source, pattern);
         var table = new StackPanel { Spacing = 6 };
         table.Children.Add(Ui.Columns("100,*,150,2*,1.5*", Ui.Label("Group → token"), Ui.Label("Name"), Ui.Label("Type"), Ui.Label("Format"), Ui.Label("Message snippet")));
@@ -23,7 +23,7 @@ internal sealed class TokensDialog : Window
         {
             var name = Ui.Input(token.Name, "Unique token name referenced by event mappings. References are not renamed automatically.");
             var type = new ComboBox { ItemsSource = TokenFormats.Types.Append(token.Type).Distinct().ToArray(), SelectedItem = token.Type, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
-            Ui.Tip(type, "Choose the data type expected by the target ArcSight event field. Preview values are not converted.");
+            Ui.Tip(type, "Choose the data type expected by the target connector event field. Preview values are not converted.");
             var format = Ui.Input(token.Format, TokenFormats.Help(token.Type));
             type.SelectionChanged += (_, _) =>
             {
@@ -35,12 +35,12 @@ internal sealed class TokensDialog : Window
             var snippet = Ui.Label("Loading…");
             var row = new TokenRow(token, name, type, format, snippet);
             rows.Add(row);
-            var builder = Ui.AsyncButton("Build…", async () =>
+            var builder = Ui.AsyncButton("Build…", () => Ui.Guard(this, async () =>
             {
                 string? value = await new FormatDialog(type.SelectedItem?.ToString() ?? "String", format.Text ?? "").ShowDialog<string?>(this);
                 if (value is not null)
                     format.Text = value;
-            }, "Choose a format template or insert Java date/time symbols.");
+            }), "Choose a format template or insert Java date/time symbols.");
             table.Children.Add(Ui.Columns("100,*,150,2*,1.5*", Ui.Label($"{token.Index + 1} → [{token.Index}]"), name, type, Ui.Columns("*,Auto", format, builder), snippet));
         }
         var apply = Ui.AsyncButton("Apply to configuration", () => Ui.Guard(this, async () =>
@@ -61,13 +61,13 @@ internal sealed class TokensDialog : Window
             new ScrollViewer { Content = table }, Ui.Bar(apply, Ui.Button("Cancel", () => Close()), Ui.Help(this, "tokens")))
         };
         Ui.HelpKey(this, "tokens");
-        Closed += (_, _) => cancellation.Cancel();
+        Closed += (_, _) => { closed = true; cancellation.Cancel(); };
         Opened += async (_, _) =>
         {
             try
             {
-                var preview = await Task.Run(() => RegexDebugger.Analyze(pattern, sample, options, entire, trim, timeout, cancellation.Token));
-                if (cancellation.IsCancellationRequested)
+                var preview = await Task.Run(() => RegexDebugger.Analyze(pattern, sample, options, entire, trim, timeout, cancellation.Token), cancellation.Token);
+                if (closed || cancellation.IsCancellationRequested)
                     return;
                 foreach (var row in rows)
                 {
@@ -78,6 +78,16 @@ internal sealed class TokensDialog : Window
                 }
             }
             catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                if (closed)
+                    return;
+                foreach (var row in rows)
+                {
+                    row.Snippet.Text = "— preview unavailable";
+                    Ui.Tip(row.Snippet, ex.Message);
+                }
+            }
         };
     }
 }
@@ -87,9 +97,16 @@ internal sealed class FormatDialog : Window
     public FormatDialog(string type, string initial)
     {
         Ui.Setup(this, "Token format · " + type, 850, 600);
-        var format = Ui.Input(initial, "Decoded ArcSight/Java format, not a .NET format string. Ctrl+Z undoes edits.");
+        var format = Ui.Input(initial, "Decoded Java format, not a .NET format string. Ctrl+Z undoes edits.");
         var presets = new ComboBox { ItemsSource = TokenFormats.Suggestions(type), PlaceholderText = "Select a template…", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
-        presets.SelectionChanged += (_, _) => { if (presets.SelectedItem is string value) format.Text = value; };
+        presets.SelectionChanged += (_, _) =>
+        {
+            if (presets.SelectedItem is string value)
+            {
+                format.Text = value;
+                presets.SelectedItem = null;
+            }
+        };
         var symbols = Ui.Bar();
         if (TokenFormats.IsDateTime(type))
             foreach (var (symbol, meaning) in TokenFormats.Symbols)

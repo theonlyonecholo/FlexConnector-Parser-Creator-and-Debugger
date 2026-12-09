@@ -19,9 +19,12 @@ internal sealed class HelpDialog : Window
         };
         void Filter()
         {
+            string currentId = (topics.SelectedItem as TopicItem)?.Topic.Id ?? topic;
             var items = HelpTopics.All.Where(t => (t.Title + " " + t.Text).Contains(search.Text ?? "", StringComparison.OrdinalIgnoreCase)).Select(t => new TopicItem(t)).ToArray();
             topics.ItemsSource = items;
-            topics.SelectedItem = items.FirstOrDefault(t => t.Topic.Id == topic) ?? items.FirstOrDefault();
+            topics.SelectedItem = items.FirstOrDefault(t => t.Topic.Id == currentId)
+                ?? items.FirstOrDefault(t => t.Topic.Id == topic)
+                ?? items.FirstOrDefault();
             if (items.Length == 0)
                 body.Text = "No topics match your search.";
         }

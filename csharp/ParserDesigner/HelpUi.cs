@@ -48,7 +48,7 @@ internal static class HelpUi
                 else if (c is Button && c.Text.Contains(" — ", StringComparison.Ordinal))
                     Describe(c, "formats", "Insert this format symbol at the cursor, replacing selected text.");
                 else if (c is TextBoxBase or ComboBox or TreeView or DataGridView or CheckBox or NumericUpDown)
-                    Describe(c, topic, "Press F1 for an explanation and usage instructions in the topic “" + HelpTopics.All.Single(t => t.Id == topic).Title + "“.");
+                    Describe(c, topic, "Press F1 for an explanation and usage instructions in the topic “" + HelpTopics.All.Single(t => t.Id == topic).Title + "”.");
                 if (c is DataGridView grid)
                     foreach (DataGridViewColumn column in grid.Columns)
                         column.ToolTipText = ColumnTip(column.HeaderText);

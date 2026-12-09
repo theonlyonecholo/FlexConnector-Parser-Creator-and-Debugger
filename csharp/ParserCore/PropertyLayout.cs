@@ -1,19 +1,36 @@
 namespace ParserCore;
 
-/// <summary>Conservative insertion order for known FlexConnector categories and indexed children.</summary>
+/// <summary>Conservative insertion order for known connector parser categories and indexed children.</summary>
 internal static class PropertyLayout
 {
     internal sealed record Position(int Category, string[] Path);
     private static readonly Dictionary<string, int> Fields = new(StringComparer.Ordinal)
     {
         ["regex"] = 0,
+        ["trigger"] = 0,
+        ["delimiter"] = 0,
+        ["delimited"] = 0,
+        ["key"] = 0,
+        ["query"] = 0,
+        ["quote"] = 5,
+        ["comments"] = 5,
+        ["trim"] = 8,
+        ["keyvalue"] = 8,
+        ["casesensitive"] = 8,
+        ["Casesensitive"] = 8,
+        ["concatenatevalues"] = 9,
+        ["namespace"] = 9,
         ["messageid"] = 0,
         ["name"] = 10,
+        ["prefix"] = 10,
         ["fields"] = 10,
         ["token"] = 10,
+        ["location"] = 15,
+        ["column"] = 15,
         ["type"] = 20,
         ["types"] = 20,
-        ["trim"] = 20,
+        ["uri"] = 20,
+        ["isarray"] = 25,
         ["format"] = 30,
         ["formats"] = 30,
         ["count"] = 30,
@@ -31,17 +48,26 @@ internal static class PropertyLayout
         string[] parts = key.Split(['.', '[', ']'], StringSplitOptions.RemoveEmptyEntries);
         if (key == "regex")
             return new(0, ["regex"]);
+        if (key == "trigger.node.location")
+            return new(0, ["trigger", "node", "location"]);
+        if (key is "delimiter" or "delimited.delimiter" or "quote" or "comments.start.with" or "trim.tokens"
+            or "key.delimiter" or "key.value.delimiter" or "keyvalue.casesensitive" or "casesensitive"
+            or "Casesensitive" or "concatenatevalues" or "query")
+            return new(0, parts);
         if (key == "trim.message")
             return new(0, ["trim"]);
         if (key == "trim.submessage")
             return new(2, ["trim"]);
         if (parts.Length < 2)
             return null;
+        if (parts[0] == "namespace")
+            return new(0, parts);
         int category = parts[0] switch
         {
             "token" => 1,
             "submessage" => 2,
             "event" => 3,
+            "additionaldata" => 3,
             "severity" => 4,
             "extraprocessor" => 5,
             _ => -1

@@ -39,12 +39,7 @@ internal sealed partial class MainForm
             status.Text = result.Error is not null ? result.Status : "The cursor is not inside a supported capturing group. Click between its parentheses.";
             return;
         }
-        string tokenName = "";
-        try
-        {
-            tokenName = new PropertiesDocument(source.Text).Get($"token[{group.Number - 1}].name");
-        }
-        catch (FormatException) { }
+        string tokenName = analyzedDocument?.Get($"token[{group.Number - 1}].name") ?? "";
         var captures = result.Rows.Where(r => r.Group == group.Number && r.Success).ToArray();
         string label = $"Group {group.Number} ({group.Name})" + (tokenName.Length > 0 ? $" / token {tokenName}" : "");
         status.Text = captures.Length == 0 ? label + " — no capture in the current message." :

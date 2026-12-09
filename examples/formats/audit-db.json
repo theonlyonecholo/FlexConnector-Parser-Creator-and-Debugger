@@ -1,0 +1,18 @@
+[
+  {
+    "event_id": "1001",
+    "event_time": "2026-10-20 14:30:00",
+    "username": "alice",
+    "src_ip": "192.0.2.21",
+    "action": "GRANT",
+    "detail": "role=db_admin"
+  },
+  {
+    "event_id": "1002",
+    "event_time": "2026-10-20 14:35:00",
+    "username": "bob",
+    "src_ip": "192.0.2.22",
+    "action": "REVOKE",
+    "detail": "role=db_writer"
+  }
+]

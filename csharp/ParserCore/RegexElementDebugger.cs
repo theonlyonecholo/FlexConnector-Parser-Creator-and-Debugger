@@ -30,7 +30,7 @@ public static class RegexElementDebugger
             string instrumented = syntax.Parse();
             int offset = trim ? input.Length - input.TrimStart(' ', '\t').Length : 0;
             string text = trim ? input.Trim(' ', '\t') : input;
-            string Wrap(string value) => full ? @"\A(?:" + value + @")\z" : value;
+            string Wrap(string value) => full ? RegexDebugger.WrapFullEvent(value, options) : value;
             var limit = TimeSpan.FromMilliseconds(Math.Clamp(timeoutMs, 10, 2000));
             var original = new Regex(Wrap(pattern), options | RegexOptions.CultureInvariant, limit).Match(text);
             var match = new Regex(Wrap(instrumented), options | RegexOptions.CultureInvariant, limit).Match(text);
@@ -102,6 +102,30 @@ public static class RegexElementDebugger
         public readonly List<(int Start, int Length, string Name)> Nodes = [];
         private int position, depth;
         private readonly string prefix = "Trace" + Guid.NewGuid().ToString("N");
+
+        private static bool TryParseBraceQuantifier(string text, int start, out int end)
+        {
+            end = start;
+            if (start >= text.Length || text[start] != '{')
+                return false;
+            int i = start + 1;
+            int minStart = i;
+            while (i < text.Length && char.IsAsciiDigit(text[i]))
+                i++;
+            if (i == minStart || i >= text.Length)
+                return false;
+            if (text[i] == ',')
+            {
+                i++;
+                while (i < text.Length && char.IsAsciiDigit(text[i]))
+                    i++;
+            }
+            if (i >= text.Length || text[i] != '}')
+                return false;
+            end = i + 1;
+            return true;
+        }
+
         public string Parse()
         {
             var result = Sequence();
@@ -160,6 +184,7 @@ public static class RegexElementDebugger
                     if (position < source.Length && source[position] == ']')
                         position++;
                     bool closed = false;
+                    char previous = '\0';
                     while (position < source.Length)
                     {
                         char ch = source[position++];
@@ -167,14 +192,17 @@ public static class RegexElementDebugger
                         {
                             if (position < source.Length)
                                 position++;
+                            previous = '\0';
                         }
-                        else if (ch == '[')
+                        else if (ch == '[' && previous == '-')
                             throw new FormatException("Nested/subtracted character classes are not supported in element preview.");
                         else if (ch == ']')
                         {
                             closed = true;
                             break;
                         }
+                        else
+                            previous = ch;
                     }
                     if (!closed)
                         throw new FormatException("Unclosed character class.");
@@ -214,21 +242,15 @@ public static class RegexElementDebugger
                 }
                 else
                 {
-                    if ("*+?{}".Contains(current))
+                    if ("*+?".Contains(current) || current == '{' && TryParseBraceQuantifier(source, start, out _))
                         throw new FormatException("Unexpected quantifier.");
                     atom = current.ToString();
                 }
                 int quantifier = position;
                 if (position < source.Length && "*+?".Contains(source[position]))
                     position++;
-                else if (position < source.Length && source[position] == '{')
-                {
-                    while (position < source.Length && source[position] != '}')
-                        position++;
-                    if (position == source.Length)
-                        throw new FormatException("Unclosed quantifier.");
-                    position++;
-                }
+                else if (position < source.Length && source[position] == '{' && TryParseBraceQuantifier(source, position, out int braceEnd))
+                    position = braceEnd;
                 if (position > quantifier && position < source.Length && source[position] == '?')
                     position++;
                 atom += source[quantifier..position];

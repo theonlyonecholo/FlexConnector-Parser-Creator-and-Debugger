@@ -1,0 +1,27 @@
+{
+  "Version": 1,
+  "Cases": [
+    {
+      "Name": "Allowed HTTPS CSV row",
+      "Log": "2026-10-20 12:00:00,ALLOW,192.0.2.10,198.51.100.20,443,\"TLS handshake, allowed\"",
+      "Fields": {
+        "event.name": "Firewall CSV",
+        "event.deviceAction": "ALLOW",
+        "event.sourceAddress": "192.0.2.10",
+        "event.destinationAddress": "198.51.100.20",
+        "event.destinationPort": "443",
+        "event.message": "TLS handshake, allowed"
+      }
+    },
+    {
+      "Name": "Blocked SSH CSV row",
+      "Log": "2026-10-20 12:01:00,BLOCK,192.0.2.55,198.51.100.20,22,\"SSH blocked by policy\"",
+      "Fields": {
+        "event.deviceAction": "BLOCK",
+        "event.sourceAddress": "192.0.2.55",
+        "event.destinationPort": "22",
+        "event.message": "SSH blocked by policy"
+      }
+    }
+  ]
+}

@@ -5,7 +5,7 @@ namespace ParserDesigner;
 /// <summary>Builds decoded format strings from documented templates and editable date/time symbols.</summary>
 internal sealed class TokenFormatDialog : Form
 {
-    private readonly UndoTextBox format = new() { Dock = DockStyle.Fill, Multiline = true, ScrollBars = ScrollBars.Vertical, Font = new Font("Consolas", 11) };
+    private readonly UndoTextBox format = new() { Dock = DockStyle.Fill, Multiline = true, ScrollBars = ScrollBars.Vertical, Font = Theme.MonoLargeFont };
     public string ResultFormat => format.Text;
     public TokenFormatDialog(string type, string current)
     {
@@ -24,7 +24,14 @@ internal sealed class TokenFormatDialog : Form
         presets.Items.Add("Select a template…");
         presets.Items.AddRange(TokenFormats.Suggestions(type).Cast<object>().ToArray());
         presets.SelectedIndex = 0;
-        presets.SelectedIndexChanged += (_, _) => { if (presets.SelectedIndex > 0) format.Text = presets.Text; };
+        presets.SelectedIndexChanged += (_, _) =>
+        {
+            if (presets.SelectedIndex > 0)
+            {
+                format.Text = presets.Text;
+                presets.SelectedIndex = 0;
+            }
+        };
         root.Controls.Add(presets, 0, 1);
         root.Controls.Add(new Label { Text = "Format — freely editable; enter the decoded value", Dock = DockStyle.Fill }, 0, 2);
         format.Text = current;

@@ -34,16 +34,18 @@ internal sealed class FieldCatalogDialog : Window
         {
             Padding = new Thickness(16),
             Child = Ui.Rows("Auto,*,Auto,Auto",
-                Ui.Label("Manage field types and documented constraints. This catalog does not create fields in ArcSight.\nSave before switching fields or closing. Unsaved edits are discarded."),
+                Ui.Label("Manage field types and documented constraints. This catalog does not create fields in connector.\nSave before switching fields or closing. Unsaved edits are discarded."),
                 Ui.Columns("400,*", list, Ui.Rows("Auto,Auto,Auto,Auto,Auto,Auto,Auto,*,Auto,Auto",
                     Ui.Label("Field key (event.fieldName)"), field, Ui.Label("Data type"), type,
                     Ui.Label("Documented length (or n/a / Not specified)"), length, Ui.Label("Range / limitations / notes"), restrictions,
                     Ui.Label("Documentation source / version"), source)),
                 Ui.Stack(status, Ui.Label("Local catalog: " + store.Path)),
                 Ui.Bar(Ui.Button("New field", New), Ui.Button("Save definition", () => Run(Save)),
-                    Ui.Button("Remove override / custom field", () => Run(Remove)), Ui.Button("Close", () => Close())))
+                    Ui.Button("Remove override / custom field", () => Run(Remove)), Ui.Button("Close", () => Close()),
+                    Ui.Help(this, "field-catalog")))
         };
         Ui.Tip(type, "Editable type name, including future vendor types. Common types: String, Integer, Long, IPAddress, MacAddress, TimeStamp.");
+        Ui.HelpKey(this, "field-catalog");
         Refresh(selected);
     }
     private void Run(Action action)
@@ -87,6 +89,11 @@ internal sealed class FieldCatalogDialog : Window
     {
         if (list.SelectedItem is not EventFieldDefinition item)
             return;
+        if (!overrides.Any(o => o.Field == item.Field))
+        {
+            status.Text = "No local override to remove.";
+            return;
+        }
         var updated = overrides.Where(o => o.Field != item.Field).ToList();
         store.Save(updated);
         overrides = updated;

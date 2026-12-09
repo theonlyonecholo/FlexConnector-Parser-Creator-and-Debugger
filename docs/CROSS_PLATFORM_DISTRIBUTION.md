@@ -1,4 +1,7 @@
-# ArcSight Parser Designer 2.8.0 — native desktop application
+# Connector Parser Studio 2.8.6 — native desktop application
+
+An independent desktop application for creating and testing parser configurations.
+[Technical references and third-party notices](REFERENCES.md).
 
 This directory contains a self-contained application, including the .NET runtime.
 Keep all files together. No separate .NET installation or PDF is required.
@@ -8,9 +11,12 @@ Keep all files together. No separate .NET installation or PDF is required.
 Extract the archive into a directory you own and run from a graphical desktop:
 
 ```bash
-chmod +x ArcSight.ParserDesigner.CrossPlatform
-./ArcSight.ParserDesigner.CrossPlatform
+bash connector-parser-studio.sh
 ```
+
+The launcher checks for the system libraries below and a display, names any
+missing package, and then starts `./ConnectorParserStudio.CrossPlatform`
+(which can also be run directly after `chmod +x`).
 
 The application uses X11; Wayland sessions need XWayland. On Ubuntu install:
 
@@ -23,23 +29,30 @@ sudo apt install libx11-6 libice6 libsm6 libfontconfig1
 
 ## Windows x64
 
-Run `ArcSight.ParserDesigner.CrossPlatform.exe`. This release is unsigned;
+Run `ConnectorParserStudio.CrossPlatform.exe`. This release is unsigned;
 organizational application policies may require approval from your IT team.
 
 ## Getting started
 
-Open a parser from `examples/`, paste a corresponding log into Message and press F5.
-Use Tokens, Submessages, Event mapping and Severity / processors to edit the parser.
-Test log file evaluates one parser against a file and reports selected submessage
-patterns. Apply updates the editor; Save writes the `.properties` file.
-Press F1 for searchable offline help. Ctrl+Z undoes up to 100 text edits.
+Open a parser from `examples/` (including `examples/json/` and `examples/formats/`),
+paste a corresponding sample into Message and press F5.
+Use Tokens, Submessages, Event mapping, Category maps and Severity / processors
+to edit the parser, and Event preview / tests to verify final event fields.
+Test log file evaluates one parser against a sample file and reports routing,
+extractions and event-processing completeness. Apply updates the editor; Save
+writes the `.properties` file. Press F1 for searchable offline help. Ctrl+Z
+undoes up to 100 text edits.
 
-The preview uses .NET regex, not Java, and does not execute general ArcSight
-operations, token conversions or linked processors. Validate in the target connector.
+The local preview uses .NET regex (not Java), evaluates a documented subset of
+connector operations and extra processors, and simulates database rows offline
+without JDBC. Validate saved parsers in the target connector before use.
 
 `SHA256SUMS.txt` covers the distribution files. On Linux verify them with
-`sha256sum -c SHA256SUMS.txt`. `licenses/` contains dependency notices; these do
-not declare a license for this project's own code.
+`sha256sum -c SHA256SUMS.txt`. `licenses/` contains dependency notices, including the SIL OFL 1.1 notices for the
+bundled Selawik and Cascadia Mono fonts; these do not declare a license for this
+project's own code. Under WSL the Linux build reads the Windows display scale (for
+example 150%) and uses it automatically; set `AVALONIA_GLOBAL_SCALE_FACTOR` (for example
+`1`) to override it.
 
 This release was tested on Windows and Ubuntu 26.04 x64 under WSLg. macOS can be
 built from the source project but has not been runtime-tested or notarized.

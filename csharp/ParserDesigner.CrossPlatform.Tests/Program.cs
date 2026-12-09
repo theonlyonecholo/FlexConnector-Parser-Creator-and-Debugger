@@ -13,11 +13,17 @@ using ParserDesigner.CrossPlatform;
 internal static class Program
 {
     [STAThread]
-    public static int Main(string[] args) => AppBuilder.Configure<TestApp>().UsePlatformDetect().LogToTrace().StartWithClassicDesktopLifetime(args);
+    public static int Main(string[] args) => ParserDesigner.CrossPlatform.Program.BuildApp<TestApp>().StartWithClassicDesktopLifetime(args);
 }
 
 internal sealed class TestApp : DesignerApp
 {
+    // Never read or overwrite the user's saved theme and density.
+    public override void Initialize()
+    {
+        Appearance.SettingsPath = Path.Combine(Path.GetTempPath(), "parser-appearance-" + Guid.NewGuid() + ".properties");
+        base.Initialize();
+    }
     public override void OnFrameworkInitializationCompleted()
     {
         base.OnFrameworkInitializationCompleted();
@@ -130,6 +136,20 @@ internal static class Checks
     }
     public static async Task Run(MainWindow main)
     {
+        Check(WslDisplayScale.ScaleFromRegOutput("\r\nHKEY_CURRENT_USER\\Control Panel\\Desktop\\WindowMetrics\r\n    AppliedDPI    REG_DWORD    0x90\r\n") == 1.5,
+            "WSL display scale: 144 DPI (150%) maps to 1.5");
+        Check(WslDisplayScale.ScaleFromRegOutput("    AppliedDPI    REG_DWORD    0x78") == 1.25 &&
+            WslDisplayScale.ScaleFromRegOutput("    AppliedDPI    REG_DWORD    0x60") is null &&
+            WslDisplayScale.ScaleFromRegOutput("ERROR: The system was unable to find the specified registry key or value.") is null,
+            "WSL display scale: 125% applies; 100% and errors leave the default");
+        await main.AnalyzeAsync();
+        Check(main.Source.TextArea.TextView.LineTransformers.OfType<SyntaxColorizer>().Any(), "configuration editor uses syntax colors");
+        string originalSource = main.Source.Text;
+        main.Source.Text = "# sample comment\nregex=\\u1";
+        Click(main, "Check configuration");
+        await Until(() => Field<TextEditor>(main, "report").Text.Contains("Line 2") &&
+            Field<TextEditor>(main, "report").Text.Contains("four hexadecimal digits"));
+        main.Source.Text = originalSource;
         await main.AnalyzeAsync();
         var painter = Field<CaptureHighlighter>(main, "painter");
         Check(painter.Spans.Count == 3, "entire match and tokens have independent highlight spans");
@@ -138,7 +158,31 @@ internal static class Checks
         Click(main, "Next element");
         Check(painter.Spans.Any(s => s.Selected && s.Index == 0 && s.Length == 1), "regex element stepping highlights a literal outside capture groups");
         Field<TabControl>(main, "tabs").SelectedIndex = 0;
+        var groups = Controls<StackPanel>(main).Select(b => Avalonia.Automation.AutomationProperties.GetName(b)).Where(n => n is "File" or "Parser" or "Testing").ToArray();
+        Check(groups.SequenceEqual(["File", "Parser", "Testing"]), "main commands are grouped as File, Parser and Testing");
+        Check(Controls<Button>(main).Any(b => b.Content?.ToString() == "Event preview / tests…") && Controls<Button>(main).Any(b => b.Content?.ToString() == "Save"),
+            "grouped commands remain individual buttons");
         await Capture(main, "main");
+        Check(Appearance.Current == new AppearanceSettings() && Application.Current!.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Light,
+            "default appearance is light and comfortable");
+        double comfortableHeight = Controls<Button>(main).First(b => b.Content?.ToString() == "Save").Bounds.Height;
+        Field<ComboBox>(main, "themeChoice").SelectedIndex = 1;
+        Field<ComboBox>(main, "densityChoice").SelectedIndex = 1;
+        await Task.Delay(200);
+        Check(Application.Current!.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark && Appearance.Current.Density == DensityChoice.Compact,
+            "theme and density switch live");
+        Check(main.Background is Avalonia.Media.ISolidColorBrush { Color.R: < 60 } && main.Source.Background is Avalonia.Media.ISolidColorBrush { Color.R: < 60 },
+            "dark theme recolors the window and editors");
+        Check(Controls<Button>(main).First(b => b.Content?.ToString() == "Save").Bounds.Height < comfortableHeight, "compact density reduces command height");
+        Check(Appearance.Load(Appearance.SettingsPath) == new AppearanceSettings(ThemeChoice.Dark, DensityChoice.Compact), "appearance choice is saved for the user");
+        await SaveScreenshot(main, "main-dark-compact");
+        Field<ComboBox>(main, "themeChoice").SelectedIndex = 0;
+        Field<ComboBox>(main, "densityChoice").SelectedIndex = 0;
+        await Task.Delay(200);
+        Check(Application.Current!.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Light &&
+            Math.Abs(Controls<Button>(main).First(b => b.Content?.ToString() == "Save").Bounds.Height - comfortableHeight) < 0.5,
+            "appearance switches back to light and comfortable");
+        Check(Appearance.Parse("theme=nonsense\ndensity=COMPACT") == new AppearanceSettings(ThemeChoice.Light, DensityChoice.Compact), "unknown appearance values fall back safely");
         main.Width = main.MinWidth;
         main.Height = main.MinHeight;
         await Capture(main, "main-compact");
@@ -260,51 +304,95 @@ internal static class Checks
         mappedExpression.Text = EventMapping.Constant("constant preview");
         await Until(() => Controls<TextBlock>(mapping).Any(t => t.Text == "Constant: constant preview"));
         mappedExpression.Text = "Message";
+        Click(mapping, "Additional data");
+        var draftTarget = Controls<TextBox>(mapping).Single(t => t.Text == "additionaldata.");
+        await Until(() => Field<TextBlock>(mapping, "fieldDetails").Text!.Contains("additional data name"));
+        Check(Field<TextBlock>(mapping, "fieldDetails").Text!.Contains("additional data name"), "additional data draft explains the name");
+        draftTarget.Text = "additionaldata.status-code";
+        Controls<TextBox>(mapping).Single(t => ToolTip.GetTip(t) as string == "Token name, literal constant or decoded connector expression.").Text = "Status";
+        await Until(() => Field<TextBlock>(mapping, "fieldDetails").Text!.StartsWith("Additional data", StringComparison.Ordinal));
+        Check(Field<TextBlock>(mapping, "fieldDetails").Text!.StartsWith("Additional data", StringComparison.Ordinal), "additional data target is described");
+        Click(mapping, "Add / update");
+        Check(Controls<TextBox>(mapping).Any(t => t.Text == "additionaldata.status-code"), "additional data entry is added to the mapping table");
         await Capture(mapping, "mapping");
         Click(mapping, "Apply to configuration");
-        Check(new PropertiesDocument((await mappingTask)!).Get("event.message") == "Message", "mapping dialog preserves direct assignments");
+        var mappedDoc = new PropertiesDocument((await mappingTask)!);
+        Check(mappedDoc.Get("event.message") == "Message", "mapping dialog preserves direct assignments");
+        Check(mappedDoc.Get("additionaldata.status-code") == "Status", "mapping dialog writes additionaldata entries");
+        var reopened = new MappingDialog(mappedDoc.Source, "status=404 message=Resource missing");
+        var reopenedTask = reopened.ShowDialog<string?>(main);
+        Check(Controls<TextBox>(reopened).Any(t => t.Text == "additionaldata.status-code"), "additionaldata entries load back into the editor");
+        reopened.Close();
+        await reopenedTask;
         string categoryRoot = Path.Combine(Path.GetTempPath(), "category-ui-" + Guid.NewGuid());
         Directory.CreateDirectory(categoryRoot);
-        var categoryStore = new CategoryCatalog(Path.Combine(categoryRoot, "dictionary.json"));
-        var categories = new CategoryMapDialog(MainWindow.Example, categoryRoot, categoryStore);
-        var categoriesTask = categories.ShowDialog<string?>(main);
-        Field<TextBox>(categories, "id").Text = "404";
-        Field<TextBox[]>(categories, "cells")[5].Text = "/Failure";
-        Click(categories, "Add / update row");
-        Check(Field<ListBox>(categories, "list").ItemCount == 1, "category row can be added");
-        Field<TextBox>(categories, "search").Text = "Failure";
-        Check(Field<ListBox>(categories, "list").ItemCount == 1, "category search includes values");
-        Field<ComboBox>(categories, "mode").SelectedIndex = 1;
-        Field<TextBox>(categories, "vendor").Text = "Test Vendor";
-        Field<TextBox>(categories, "product").Text = "Product";
-        await Capture(categories, "category-maps");
-        Click(categories, "Save map and apply");
-        await Until(() => categoriesTask.IsCompleted);
-        await categoriesTask;
-        string nativeCsv = Path.Combine(categoryRoot, "categorizer", "test_vendor", "product.csv");
-        Check(CategoryMap.Parse(File.ReadAllText(nativeCsv)).Rows.Single()[6] == "/Failure", "native category export uses normalized vendor/product path");
-        var dictionary = new CategoryCatalogDialog(categoryStore);
-        var dictionaryTask = dictionary.ShowDialog(main);
-        await Capture(dictionary, "category-dictionary");
-        Click(dictionary, "Cancel");
-        await dictionaryTask;
-        var categoryParser = new PropertiesDocument(MainWindow.Example);
-        categoryParser.RemoveWhere(k => k.StartsWith("severity."));
-        categoryParser.Set("event.deviceEventClassId", "Status");
-        categoryParser.Set("event.deviceVendor", "__stringConstant(Test Vendor)");
-        categoryParser.Set("event.deviceProduct", "__stringConstant(Product)");
-        var categoryBatch = new BatchWindow(categoryParser.Source, categoryRoot);
-        var categoryBatchTask = categoryBatch.ShowDialog(main);
-        await categoryBatch.LoadLogsAsync([new LogEntry(1, "status=404 message=Resource missing"), new LogEntry(2, "status=200 message=OK")]);
-        await Until(() => Field<TextEditor>(categoryBatch, "description").Text.Contains("Event processing:"));
-        Check(Field<TextBlock>(categoryBatch, "summary").Text!.Contains("1 with category values") &&
-            Field<TextEditor>(categoryBatch, "description").Text.Contains("event.categoryOutcome: /Failure"), "batch evaluates native categorization for each log");
-        Field<ComboBox>(categoryBatch, "filter").SelectedIndex = 5;
-        Check(Field<ListBox>(categoryBatch, "list").ItemCount == 1, "uncategorized filter isolates unmatched category IDs");
-        Field<ComboBox>(categoryBatch, "filter").SelectedIndex = 0;
-        await Capture(categoryBatch, "category-batch");
-        categoryBatch.Close();
-        await categoryBatchTask;
+        try
+        {
+            var categoryStore = new CategoryCatalog(Path.Combine(categoryRoot, "dictionary.json"));
+            var categories = new CategoryMapDialog(MainWindow.Example, categoryRoot, categoryStore);
+            var categoriesTask = categories.ShowDialog<string?>(main);
+            Field<TextBox>(categories, "id").Text = "404";
+            Field<TextBox[]>(categories, "cells")[5].Text = "/Failure";
+            Click(categories, "Add / update row");
+            Check(Field<ListBox>(categories, "list").ItemCount == 1, "category row can be added");
+            Field<TextBox>(categories, "id").Text = "200";
+            Field<TextBox[]>(categories, "cells")[5].Text = "/Success";
+            Click(categories, "Remove row");
+            Check(Field<TextBox>(categories, "id").Text == "200", "Remove row without selection preserves unsaved new draft");
+            Click(categories, "Add / update row");
+            Check(Field<ListBox>(categories, "list").ItemCount == 2, "second category row can be added");
+            var catList = Field<ListBox>(categories, "list");
+            catList.SelectedIndex = 0;
+            Field<TextBox>(categories, "id").Text = "404_EDITED";
+            catList.SelectedIndex = 1;
+            Check(catList.SelectedIndex == 0, "dirty draft reverts row selection so Remove targets the active row");
+            Click(categories, "New / clear draft");
+            catList.SelectedIndex = 1;
+            Click(categories, "Remove row");
+            Check(catList.ItemCount == 1, "Remove row deletes selected row cleanly");
+            Field<TextBox>(categories, "search").Text = "Failure";
+            Check(Field<ListBox>(categories, "list").ItemCount == 1, "category search includes values");
+            Field<ComboBox>(categories, "mode").SelectedIndex = 1;
+            Field<TextBox>(categories, "vendor").Text = "Test Vendor";
+            Field<TextBox>(categories, "product").Text = "Product";
+            await Capture(categories, "category-maps");
+            Click(categories, "Save map and apply");
+            await Until(() => categoriesTask.IsCompleted);
+            await categoriesTask;
+            string nativeCsv = Path.Combine(categoryRoot, "categorizer", "test_vendor", "product.csv");
+            Check(CategoryMap.Parse(File.ReadAllText(nativeCsv)).Rows.Single()[6] == "/Failure", "native category export uses normalized vendor/product path");
+            var dictionary = new CategoryCatalogDialog(categoryStore);
+            var dictionaryTask = dictionary.ShowDialog(main);
+            await Capture(dictionary, "category-dictionary");
+            var dictInputs = Controls<TextBox>(dictionary).ToArray();
+            dictInputs[1].Text = "/CustomTest";
+            dictInputs[2].Text = "Test entry";
+            Click(dictionary, "Add / update");
+            var dictList = Controls<ListBox>(dictionary).Single();
+            dictList.SelectedIndex = dictList.ItemCount - 1;
+            Click(dictionary, "Remove");
+            Click(dictionary, "Save dictionary");
+            await Until(() => dictionaryTask.IsCompleted);
+            await dictionaryTask;
+            var categoryParser = new PropertiesDocument(MainWindow.Example);
+            categoryParser.RemoveWhere(k => k.StartsWith("severity."));
+            categoryParser.Set("event.deviceEventClassId", "Status");
+            categoryParser.Set("event.deviceVendor", "__stringConstant(Test Vendor)");
+            categoryParser.Set("event.deviceProduct", "__stringConstant(Product)");
+            var categoryBatch = new BatchWindow(categoryParser.Source, categoryRoot);
+            var categoryBatchTask = categoryBatch.ShowDialog(main);
+            await categoryBatch.LoadLogsAsync([new LogEntry(1, "status=404 message=Resource missing"), new LogEntry(2, "status=200 message=OK")]);
+            await Until(() => Field<TextEditor>(categoryBatch, "description").Text.Contains("Event processing:"));
+            Check(Field<TextBlock>(categoryBatch, "summary").Text!.Contains("1 with category values") &&
+                Field<TextEditor>(categoryBatch, "description").Text.Contains("event.categoryOutcome: /Failure"), "batch evaluates native categorization for each log");
+            Field<ComboBox>(categoryBatch, "filter").SelectedIndex = 5;
+            Check(Field<ListBox>(categoryBatch, "list").ItemCount == 1, "uncategorized filter isolates unmatched category IDs");
+            Field<ComboBox>(categoryBatch, "filter").SelectedIndex = 0;
+            await Capture(categoryBatch, "category-batch");
+            categoryBatch.Close();
+            await categoryBatchTask;
+        }
+        finally { if (Directory.Exists(categoryRoot)) Directory.Delete(categoryRoot, true); }
         string catalogPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
         try
         {
@@ -335,18 +423,6 @@ internal static class Checks
             await customTask;
         }
         finally { if (File.Exists(catalogPath)) File.Delete(catalogPath); }
-        var suggestion = new SuggestParserDialog("LOGIN user=alice result=ok\nLOGIN user=bob result=failed\nCONNECT host=server dport=443");
-        var suggestionTask = suggestion.ShowDialog<string?>(main);
-        Click(suggestion, "Generate and validate");
-        await Until(() => Controls<Button>(suggestion).Single(b => b.Content?.ToString() == "Use proposed parser").IsEnabled);
-        Field<TextEditor>(suggestion, "samples").Text += "\nLOGIN user=carol result=ok";
-        Check(!Controls<Button>(suggestion).Single(b => b.Content?.ToString() == "Use proposed parser").IsEnabled, "changed samples invalidate a generated parser proposal");
-        Click(suggestion, "Generate and validate");
-        await Until(() => Controls<Button>(suggestion).Single(b => b.Content?.ToString() == "Use proposed parser").IsEnabled);
-        await Capture(suggestion, "suggestion");
-        Click(suggestion, "Use proposed parser");
-        string proposed = (await suggestionTask)!;
-        Check(new ParserEvaluator(proposed).Evaluate("CONNECT host=other dport=80").Success, "offline suggestion exports a working parser with submessages");
         var advanced = new AdvancedDialog(MainWindow.Example);
         var advancedTask = advanced.ShowDialog<string?>(main);
         await Capture(advanced, "advanced");
@@ -461,6 +537,31 @@ internal static class Checks
         string updated = (await subTask)!;
         Check(new PropertiesDocument(updated).Get("submessage[0].pattern.count") == "3", "submessage editor adds and exports an alternative pattern");
 
+        var manyDoc = new PropertiesDocument(source);
+        for (int m = 0; m < 3; m++)
+        {
+            manyDoc.Set($"submessage[{m}].pattern.count", "5");
+            for (int p = 0; p < 5; p++)
+                manyDoc.Set($"submessage[{m}].pattern[{p}].regex", $"m{m} p{p} (\\S+)");
+        }
+        var many = new SubmessagesDialog(manyDoc.Source, logs[0].Text, 0, 0);
+        var manyTask = many.ShowDialog<string?>(main);
+        var manyNodes = Field<ListBox>(many, "nodes");
+        Check(manyNodes.ItemCount == 3 + 5, "many submessage patterns collapse every definition except the selected one");
+        Click(many, "Expand all");
+        Check(manyNodes.ItemCount == 3 + 15, "Expand all shows every pattern");
+        Click(many, "Collapse all");
+        Check(manyNodes.ItemCount == 3 + 5, "Collapse all keeps the selected definition open");
+        manyNodes.SelectedIndex = manyNodes.ItemCount - 1;
+        manyNodes.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Right });
+        Check(manyNodes.ItemCount == 3 + 10 && Field<Dictionary<string, TextEditor>>(many, "fields")["regex"].Text.StartsWith("m2 p0", StringComparison.Ordinal),
+            "Right expands a definition and opens its first pattern");
+        manyNodes.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Left });
+        Check(manyNodes.ItemCount == 3 + 5 && manyNodes.SelectedItem?.ToString() == "submessage[2] · DEFAULT", "Left collapses back to the definition");
+        await Capture(many, "submessages-collapsed");
+        many.Close();
+        await manyTask;
+
         var urlDoc = new PropertiesDocument(source);
         urlDoc.Set("submessage[0].pattern[0].regex", @"(https)://([^/]+)(/.*)");
         var urlSub = new SubmessagesDialog(urlDoc.Source, "id=LOGIN body=https://example.com/path?q=1", 0, 0);
@@ -492,7 +593,7 @@ internal static class Checks
         Field<TextBox>(urlSub, "search").Text = "";
         urlFields["fields"].CaretOffset = 0;
         Field<TabControl>(urlSub, "previewTabs").SelectedIndex = 2;
-        Click(urlSub, "Choose ArcSight field…");
+        Click(urlSub, "Choose event field…");
         var lifetime = (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
         await Until(() => lifetime.Windows.OfType<EventFieldPicker>().Any());
         var picker = lifetime.Windows.OfType<EventFieldPicker>().Single();
@@ -641,6 +742,192 @@ internal static class Checks
         Check(Field<TextBlock>(pipeline, "status").Text!.Contains("2 INCOMPLETE"), "missing dependencies cannot produce a passing fixture");
         pipeline.Close();
         await pipelineTask;
+
+        string jsonDir = Path.Combine(AppContext.BaseDirectory, "examples", "json");
+        string cloudSource = PropertiesDocument.Load(Path.Combine(jsonDir, "cloud-audit.jsonparser.properties")).Source;
+        string cloudSample = File.ReadLines(Path.Combine(jsonDir, "cloud-audit.jsonl")).First();
+        var jsonTokens = new JsonTokensDialog(cloudSource, cloudSample);
+        var jsonTokensTask = jsonTokens.ShowDialog<string?>(main);
+        await Until(() => Controls<TextBlock>(jsonTokens).Any(t => t.Text == "alice"));
+        await Capture(jsonTokens, "json-tokens");
+        Click(jsonTokens, "Apply to configuration");
+        Check(new PropertiesDocument((await jsonTokensTask)!).Get("trigger.node.location") == "/", "JSON tokens dialog applies trigger and locations");
+
+        var jsonMapping = new MappingDialog(cloudSource, cloudSample);
+        var jsonMappingTask = jsonMapping.ShowDialog<string?>(main);
+        await Until(() => Controls<TextBlock>(jsonMapping).Any(t => t.Text == "alice"));
+        jsonMapping.Close();
+        await jsonMappingTask;
+
+        var jsonBatch = new BatchWindow(cloudSource, jsonDir, "cloud-audit.jsonparser.properties");
+        var jsonBatchTask = jsonBatch.ShowDialog(main);
+        await jsonBatch.LoadLogsAsync(JsonParserEvaluator.SplitBatchEntries(File.ReadAllText(Path.Combine(jsonDir, "cloud-audit.jsonl"))));
+        await Until(() => Field<TextEditor>(jsonBatch, "description").Text.Contains("Event processing: complete"));
+        Check(Field<TextBlock>(jsonBatch, "summary").Text!.Contains("2 JSON matches"), "BatchWindow evaluates standalone JSON parsers");
+        var jsonHints = Field<TextBlock>(jsonBatch, "hints");
+        Check(jsonHints.IsVisible && jsonHints.Text!.Contains("additionaldata.enabled adds", StringComparison.Ordinal) &&
+            ToolTip.GetTip(jsonHints) is string hintTip && hintTip.Contains("Additional data keys", StringComparison.Ordinal),
+            "BatchWindow shows parser quality hints with the full lists in the tooltip");
+        await Capture(jsonBatch, "batch-json-hints");
+        jsonBatch.Close();
+        await jsonBatchTask;
+
+        string syslogJsonSource = PropertiesDocument.Load(Path.Combine(jsonDir, "syslog-json.sdkrfilereader.properties")).Source;
+        string syslogJsonSample = File.ReadLines(Path.Combine(jsonDir, "syslog-json.log")).First();
+        var syslogJsonPreview = new EventPreviewDialog(syslogJsonSource, syslogJsonSample, jsonDir, "syslog-json.sdkrfilereader.properties");
+        var syslogJsonTask = syslogJsonPreview.ShowDialog(main);
+        await Until(() => Field<TextBlock>(syslogJsonPreview, "status").Text!.Contains("SUPPORTED STAGES EVALUATED"));
+        Check(Field<TextEditor>(syslogJsonPreview, "output").Text.Contains("MFA verified"), "EventPreviewDialog evaluates extraprocessor type=json");
+        Field<TextEditor>(syslogJsonPreview, "fixture").Text = File.ReadAllText(Path.Combine(jsonDir, "syslog-json.expected.json"));
+        await syslogJsonPreview.TestAsync();
+        Check(Field<TextBlock>(syslogJsonPreview, "status").Text!.StartsWith("1 PASS"), "Syslog+JSON expected-event fixture passes in UI");
+        syslogJsonPreview.Close();
+        await syslogJsonTask;
+
+        string formatsDir = Path.Combine(AppContext.BaseDirectory, "examples", "formats");
+        string csvSource = PropertiesDocument.Load(Path.Combine(formatsDir, "firewall-csv.sdkfilereader.properties")).Source;
+        string csvSample = File.ReadLines(Path.Combine(formatsDir, "firewall-csv.log")).First();
+        var csvTokens = new StructuredTokensDialog("Delimited", csvSource, csvSample);
+        var csvTokensTask = csvTokens.ShowDialog<string?>(main);
+        await Until(() => Controls<TextBlock>(csvTokens).Any(t => t.Text == "ALLOW"));
+        await Capture(csvTokens, "delimited-tokens");
+        Click(csvTokens, "Apply to configuration");
+        Check(new PropertiesDocument((await csvTokensTask)!).Get("delimiter") == ",", "StructuredTokensDialog applies delimited settings");
+
+        string xmlSource = PropertiesDocument.Load(Path.Combine(formatsDir, "windows-event.xmlparser.properties")).Source;
+        string xmlSample = File.ReadAllText(Path.Combine(formatsDir, "windows-event.xml"));
+        var xmlTokens = new StructuredTokensDialog("XML", xmlSource, xmlSample);
+        var xmlTokensTask = xmlTokens.ShowDialog<string?>(main);
+        await Until(() => Controls<TextBlock>(xmlTokens).Any(t => t.Text == "4624"));
+        await Capture(xmlTokens, "xml-tokens");
+        xmlTokens.Close();
+        await xmlTokensTask;
+
+        string dbSource = PropertiesDocument.Load(Path.Combine(formatsDir, "audit-db.sdkdatabase.properties")).Source;
+        string dbSample = File.ReadAllText(Path.Combine(formatsDir, "audit-db.json"));
+        var dbMapping = new MappingDialog(dbSource, dbSample);
+        var dbMappingTask = dbMapping.ShowDialog<string?>(main);
+        await Until(() => Controls<TextBlock>(dbMapping).Any(t => t.Text == "alice"));
+        dbMapping.Close();
+        await dbMappingTask;
+
+        var xmlBatch = new BatchWindow(xmlSource, formatsDir, "windows-event.xmlparser.properties");
+        var xmlBatchTask = xmlBatch.ShowDialog(main);
+        await xmlBatch.LoadLogsAsync(XmlParserEvaluator.SplitBatchEntries(xmlSample));
+        await Until(() => Field<TextEditor>(xmlBatch, "description").Text.Contains("Event processing: complete"));
+        Check(Field<TextBlock>(xmlBatch, "summary").Text!.Contains("2 XML matches"), "BatchWindow evaluates XML documents");
+        xmlBatch.Close();
+        await xmlBatchTask;
+
+        string syslogKvSource = PropertiesDocument.Load(Path.Combine(formatsDir, "syslog-kv.sdkrfilereader.properties")).Source;
+        string syslogKvSample = File.ReadLines(Path.Combine(formatsDir, "syslog-kv.log")).First();
+        var syslogKvPreview = new EventPreviewDialog(syslogKvSource, syslogKvSample, formatsDir, "syslog-kv.sdkrfilereader.properties");
+        var syslogKvTask = syslogKvPreview.ShowDialog(main);
+        await Until(() => Field<TextBlock>(syslogKvPreview, "status").Text!.Contains("SUPPORTED STAGES EVALUATED"));
+        Field<TextEditor>(syslogKvPreview, "fixture").Text = File.ReadAllText(Path.Combine(formatsDir, "syslog-kv.expected.json"));
+        await syslogKvPreview.TestAsync();
+        Check(Field<TextBlock>(syslogKvPreview, "status").Text!.StartsWith("1 PASS"), "Syslog+KV extra processor fixture passes in UI");
+        syslogKvPreview.Close();
+        await syslogKvTask;
+
+        // Node-path XML parser (unique.element.path): one event per upstream element.
+        string idsSource = PropertiesDocument.Load(Path.Combine(formatsDir, "waf-report.xmlparser.properties")).Source;
+        string idsSample = File.ReadAllText(Path.Combine(formatsDir, "waf-report.xml"));
+        var idsTokens = new StructuredTokensDialog("XML", idsSource, idsSample);
+        var idsTokensTask = idsTokens.ShowDialog<string?>(main);
+        await Until(() => Controls<TextBlock>(idsTokens).Any(t => t.Text == "192.0.2.10"));
+        Check(Controls<TextBox>(idsTokens).Any(t => t.Text == "root.children(request).children(upstream)"),
+            "StructuredTokensDialog shows unique.element.path as the XML event location");
+        idsTokens.Close();
+        await idsTokensTask;
+        var idsPreview = new EventPreviewDialog(idsSource, idsSample, formatsDir, "waf-report.xmlparser.properties");
+        var idsPreviewTask = idsPreview.ShowDialog(main);
+        await Until(() => Field<TextBlock>(idsPreview, "eventCounter").Text == "Event 1 / 2");
+        Check(Field<TextEditor>(idsPreview, "output").Text.Contains("shop-eu"), "EventPreviewDialog evaluates node paths");
+        idsPreview.Close();
+        await idsPreviewTask;
+
+        // Structured field table with schema checks against a local profile.
+        string profilePath = Path.Combine(Path.GetTempPath(), "pd-ui-profiles-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var profileStore = new SchemaProfileStore(profilePath);
+            string examplesDir = Path.GetDirectoryName(formatsDir)!;
+            string tableSource = PropertiesDocument.Load(Path.Combine(examplesDir, "event-pipeline.sdkrfilereader.properties")).Source;
+            var tablePreview = new EventPreviewDialog(tableSource, "user=alice action=allow port=99999", examplesDir, null, profileStore);
+            var tablePreviewTask = tablePreview.ShowDialog(main);
+            await Until(() => tablePreview.VisibleRows.Count > 3);
+            Check(tablePreview.VisibleRows.Single(r => r.Field == "event.destinationPort").Severity == "Error", "field table flags an out-of-range port");
+            Check(Field<TextBlock>(tablePreview, "status").Text!.Contains("1 schema error"), "status counts schema errors");
+            await Capture(tablePreview, "event-fields");
+            Field<TextBox>(tablePreview, "search").Text = "error";
+            await Until(() => tablePreview.VisibleRows.Count == 1);
+            var profilesDialog = new SchemaProfilesDialog(profileStore, SchemaProfileStore.DocumentedProfileName);
+            var profilesTask = profilesDialog.ShowDialog(tablePreview);
+            Click(profilesDialog, "Copy as new");
+            await Until(() => profileStore.LoadLocal().Count == 1);
+            await Capture(profilesDialog, "schema-profiles");
+            profilesDialog.Close();
+            await profilesTask;
+            tablePreview.Close();
+            await tablePreviewTask;
+        }
+        finally { if (File.Exists(profilePath)) File.Delete(profilePath); }
+
+        // Java regex check: Unicode \w differs between .NET and java.util.regex defaults.
+        var javaCheck = new JavaRegexDialog(@"user=(\w+)", "user=alice\nuser=José");
+        var javaCheckTask = javaCheck.ShowDialog(main);
+        await Until(() => javaCheck.ReportText.Contains("Line 2: DIFFERS", StringComparison.Ordinal));
+        Check(javaCheck.ReportText.Contains("Line 1: same", StringComparison.Ordinal), "Java regex check compares each sample line");
+        await Capture(javaCheck, "java-regex");
+        javaCheck.Close();
+        await javaCheckTask;
+
+        // Multi-event stepper in EventPreviewDialog for multi-event XML documents.
+        var xmlPreview = new EventPreviewDialog(xmlSource, xmlSample, formatsDir, "windows-event.xmlparser.properties");
+        var xmlPreviewTask = xmlPreview.ShowDialog(main);
+        await Until(() => Field<TextBlock>(xmlPreview, "eventCounter").Text == "Event 1 / 2");
+        Check(Field<TextEditor>(xmlPreview, "output").Text.Contains("alice"), "EventPreviewDialog displays event 1 of 2");
+        Click(xmlPreview, "Next event");
+        await Until(() => Field<TextBlock>(xmlPreview, "eventCounter").Text == "Event 2 / 2");
+        Check(Field<TextEditor>(xmlPreview, "output").Text.Contains("mallory"), "EventPreviewDialog steps to event 2 of 2");
+        Click(xmlPreview, "Previous event");
+        await Until(() => Field<TextBlock>(xmlPreview, "eventCounter").Text == "Event 1 / 2");
+        xmlPreview.Close();
+        await xmlPreviewTask;
+
+        // NewParserDialog template picker + format-aware MainWindow controls & labels.
+        var newDialog = new NewParserDialog();
+        var newDialogTask = newDialog.ShowDialog<ParserTemplate?>(main);
+        await Capture(newDialog, "new-parser");
+        Field<ListBox>(newDialog, "list").SelectedIndex = 1; // JSON template
+        Click(newDialog, "Use template");
+        var chosenTemplate = await newDialogTask;
+        Check(chosenTemplate is { Family: "JSON" }, "NewParserDialog returns selected JSON template");
+        string origSource = main.Source.Text, origPattern = main.Pattern.Text, origMessage = main.Message.Text;
+        main.ApplyTemplate(chosenTemplate!);
+        Check(Field<TextBlock>(main, "elementsTabHeader").Text == "JSON fields", "MainWindow adapts tab header to JSON fields");
+        Check(Field<TextBlock>(main, "capturesTabHeader").Text == "JSON tokens", "MainWindow adapts tab header to JSON tokens");
+        Check(!Field<CheckBox>(main, "ignoreCase").IsEnabled, "MainWindow disables regex-only options in JSON mode");
+        await main.AnalyzeAsync();
+        Field<TabControl>(main, "tabs").SelectedIndex = 0;
+        int tokLocOffset = main.Source.Text.IndexOf("token[1].location=", StringComparison.Ordinal);
+        Check(tokLocOffset >= 0, "JSON template contains token[1].location");
+        main.Source.CaretOffset = tokLocOffset + 5;
+        Check(main.Message.SelectedText.Length > 0 && Field<TextBlock>(main, "status").Text!.Contains("token[1]", StringComparison.Ordinal),
+            "Configuration caret on token[1] highlights and selects the value in Message");
+        int eventLineOffset = main.Source.Text.IndexOf("event.deviceAction=", StringComparison.Ordinal);
+        if (eventLineOffset >= 0)
+        {
+            main.Source.CaretOffset = eventLineOffset + 6;
+            Check(main.Message.SelectedText.Length > 0 && Field<TextBlock>(main, "status").Text!.Contains("event.deviceAction", StringComparison.Ordinal),
+                "Configuration caret on event.* mapping highlights and selects the referenced token in Message");
+        }
+        main.ApplyTemplate(NewParserDialog.Templates[0]); // Restore clean Regex starter template
+        Check(Field<TextBlock>(main, "elementsTabHeader").Text == "Regex elements", "MainWindow restores Regex tab header");
+        Check(Field<CheckBox>(main, "ignoreCase").IsEnabled, "MainWindow re-enables regex options in Regex mode");
+        Check(main.Source.Text == origSource && main.Pattern.Text == origPattern && main.Message.Text == origMessage, "Restored default Regex template cleanly");
+
         // The session is untouched by modal draft tests, so closing cannot prompt for unsaved work.
         Check(!main.IsDirty, "modal previews do not silently modify the main parser");
         var formatDialog = new FormatDialog("TimeStamp", "yyyy-MM-dd HH:mm:ss");

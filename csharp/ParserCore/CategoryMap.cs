@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -32,7 +35,7 @@ public sealed class CategoryMap
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var row in Rows)
         {
-            if (row.Length != 7 || string.IsNullOrWhiteSpace(row[0]))
+            if (row is null || row.Length != 7 || row.Any(c => c is null) || string.IsNullOrWhiteSpace(row[0]))
                 throw new FormatException("Every row requires an event class ID and six category cells.");
             if (!ids.Add(row[0].Trim(' ', '\t')))
                 throw new FormatException("Duplicate event class ID (case-insensitive): " + row[0]);
@@ -47,7 +50,7 @@ public sealed class CategoryMap
         static string Cell(string s) => "\"" + s.Replace("\"", "\"\"") + "\"";
         string[] header = ["event.deviceEventClassId", .. Fields.Select(f => "set.event." + f)];
         string csv = string.Join("\r\n", new[] { header }.Concat(Rows).Select(r => string.Join(",", r.Select(Cell)))) + "\r\n";
-        if (System.Text.Encoding.UTF8.GetByteCount(csv) > 4 * 1024 * 1024)
+        if (Encoding.UTF8.GetByteCount(csv) > 4 * 1024 * 1024)
             throw new FormatException("Map exceeds 4 MB.");
         return csv;
     }
@@ -57,6 +60,11 @@ public sealed class CategoryMap
             throw new FormatException("Choose a relative map path inside the parser directory.");
         var doc = new PropertiesDocument(source);
         int count = EventPipeline.Count(doc, "extraprocessor.count", 100);
+        if (!doc.Values.ContainsKey("extraprocessor.count"))
+        {
+            while (count < 100 && doc.Values.Keys.Any(k => k.StartsWith($"extraprocessor[{count}].", StringComparison.Ordinal)))
+                count++;
+        }
         int index = Enumerable.Range(0, count).FirstOrDefault(i => doc.Get($"extraprocessor[{i}].type") == "map" &&
             doc.Get($"extraprocessor[{i}].filename").Replace('\\', '/') == relativeFile.Replace('\\', '/'), -1);
         if (index < 0)
@@ -64,7 +72,7 @@ public sealed class CategoryMap
             if (count == 100)
                 throw new FormatException("Maximum 100 extra processors in this preview.");
             index = count;
-            doc.Set("extraprocessor.count", (count + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            doc.Set("extraprocessor.count", (count + 1).ToString(CultureInfo.InvariantCulture));
         }
         string prefix = $"extraprocessor[{index}].";
         doc.Set(prefix + "type", "map");
@@ -80,11 +88,12 @@ public sealed class CategoryMap
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new FormatException("Device vendor and product must be set.");
-        return Regex.Replace(name.ToLowerInvariant(), "[^a-z0-9]", "_");
+        return Regex.Replace(name.ToLowerInvariant(), "[^a-z0-9]", "_", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
     }
     /// <summary>A local categorizer/ directory opts into the documented native categorizer preview.</summary>
     internal static void ApplyNative(string root, Dictionary<string, string?> fields, List<EventWrite> trace,
-        CancellationToken cancellation)
+        CancellationToken cancellation,
+        ConcurrentDictionary<string, (MapFileProcessor.CompiledMap? Map, string? Error)>? cache = null)
     {
         if (fields.Any(p => p.Key.StartsWith("event.category", StringComparison.Ordinal) && !string.IsNullOrEmpty(p.Value)))
         {
@@ -93,21 +102,37 @@ public sealed class CategoryMap
         }
         string file = NativeName(fields.GetValueOrDefault("event.deviceVendor") ?? "") + "/" +
             NativeName(fields.GetValueOrDefault("event.deviceProduct") ?? "") + ".csv";
-        var doc = new PropertiesDocument(Attach("", file));
-        var dependency = MapFileProcessor.Inspect(doc, root).Single();
-        if (dependency.Status != "Ready")
-            throw new IOException("Categorizer: " + file + ": " + dependency.Status);
-        MapFileProcessor.Apply(doc, dependency with
+        (MapFileProcessor.CompiledMap? Map, string? Error) LoadNative()
         {
-            Stage = "extraprocessor[0]"
-        }, fields, trace, cancellation);
+            var doc = new PropertiesDocument(Attach("", file));
+            var dependency = MapFileProcessor.Inspect(doc, root).Single();
+            if (dependency.Status != "Ready")
+                return (null, "Categorizer: " + file + ": " + dependency.Status);
+            try
+            {
+                return (MapFileProcessor.Load(doc, dependency with
+                {
+                    Stage = "extraprocessor[0]"
+                }, cancellation), null);
+            }
+            catch (Exception ex) when (ex is IOException or FormatException or NotSupportedException or UnauthorizedAccessException or ArgumentException)
+            {
+                return (null, ex.Message);
+            }
+        }
+        var loaded = cache is null ? LoadNative() : cache.GetOrAdd(file, _ => LoadNative());
+        if (loaded.Error is not null)
+            throw new IOException(loaded.Error);
+        loaded.Map!.Apply(fields, trace, cancellation);
         // Rename only the entries produced by this stage; callers use a separate trace buffer.
     }
 }
 
-/// <summary>A user-maintained starter vocabulary, not a complete or authoritative ArcSight taxonomy.</summary>
+/// <summary>A user-maintained starter vocabulary, not a complete or authoritative connector taxonomy.</summary>
 public sealed class CategoryCatalog(string path)
 {
+    private readonly string fullPath = Path.GetFullPath(path);
+
     public static IReadOnlyList<CategoryValue> Defaults
     {
         get;
@@ -131,11 +156,11 @@ public sealed class CategoryCatalog(string path)
     ];
     public List<CategoryValue> Load()
     {
-        if (!File.Exists(path))
+        if (!File.Exists(fullPath))
             return Defaults.ToList();
-        if (new FileInfo(path).Length > 4 * 1024 * 1024)
+        if (new FileInfo(fullPath).Length > 4 * 1024 * 1024)
             throw new FormatException("Category dictionary exceeds 4 MB.");
-        var values = JsonSerializer.Deserialize<List<CategoryValue>>(File.ReadAllText(path)) ?? throw new FormatException("Invalid dictionary.");
+        var values = JsonSerializer.Deserialize<List<CategoryValue>>(File.ReadAllText(fullPath)) ?? throw new FormatException("Invalid dictionary.");
         Validate(values);
         return values;
     }
@@ -153,12 +178,17 @@ public sealed class CategoryCatalog(string path)
     public void Save(IReadOnlyList<CategoryValue> values)
     {
         Validate(values);
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        string json = JsonSerializer.Serialize(values, new JsonSerializerOptions { WriteIndented = true });
+        if (Encoding.UTF8.GetByteCount(json) > 4 * 1024 * 1024)
+            throw new FormatException("Category dictionary exceeds 4 MB.");
+        string? directory = Path.GetDirectoryName(fullPath);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+        string temporary = fullPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(values, new JsonSerializerOptions { WriteIndented = true }));
-            File.Move(temporary, path, true);
+            File.WriteAllText(temporary, json);
+            File.Move(temporary, fullPath, true);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }

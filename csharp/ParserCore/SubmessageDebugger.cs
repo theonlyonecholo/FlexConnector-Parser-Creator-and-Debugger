@@ -17,15 +17,28 @@ public static class SubmessageDebugger
         CancellationToken cancellation = default)
     {
         var doc = new PropertiesDocument(source);
+        var declaredTokens = EventMapping.Tokens(doc);
         // Extract the body independently: unfinished submessage drafts must not hide a valid main token.
         var mainDoc = new PropertiesDocument(source);
         mainDoc.Set("submessage.count", "0");
-        var main = new ParserEvaluator(mainDoc.Source).Evaluate(input, true, cancellation);
+        ParserResult main;
+        try
+        {
+            main = new ParserEvaluator(mainDoc.Source).Evaluate(input, true, cancellation);
+        }
+        catch (FormatException ex)
+        {
+            var error = new ParserResult(ParseState.Error, false, "", "—", ex.Message, [], []);
+            return new SubmessageDebugResult(error, null, null, "Main parser configuration error: " + ex.Message)
+            {
+                IdStatus = "ID unavailable: main parser configuration error"
+            };
+        }
         string idName = doc.Get("submessage.messageid.token");
         var idCapture = main.Captures.FirstOrDefault(c => c.Stage == "Token" && c.Name == idName);
         string? idValue = idCapture is null ? null : input.Substring(idCapture.Index, idCapture.Length);
         string idStatus = idName.Length == 0 ? "No ID token configured"
-            : !EventMapping.Tokens(source).ContainsKey(idName) ? $"Token '{idName}' is not declared"
+            : !declaredTokens.ContainsKey(idName) ? $"Token '{idName}' is not declared"
             : !main.MainMatched ? "ID unavailable: main regex did not match"
             : idValue is null ? $"Token '{idName}' was not captured"
             : $"{idName} · {idValue.Length} characters" + (idValue.Length == 0 ? " · empty capture" : "");
@@ -48,7 +61,7 @@ public static class SubmessageDebugger
         if (body is null)
         {
             string reason = bodyName.Length == 0 ? "Select a body token from the declared tokens."
-                : !EventMapping.Tokens(source).ContainsKey(bodyName) ? $"Body token '{bodyName}' is not declared. Select a declared token."
+                : !declaredTokens.ContainsKey(bodyName) ? $"Body token '{bodyName}' is not declared. Select a declared token."
                 : !main.MainMatched ? "Body unavailable: " + main.Description + " Check Original log and the main regex."
                 : $"Token '{bodyName}' was not captured by the main regex (an optional group may have been skipped).";
             if (!main.MainMatched && (doc.Get("regex").Contains(@"\t", StringComparison.Ordinal) || doc.Get("regex").Contains('\t'))

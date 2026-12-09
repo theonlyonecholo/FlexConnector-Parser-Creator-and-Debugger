@@ -1,0 +1,17 @@
+{
+  "Version": 1,
+  "Cases": [
+    {
+      "Name": "Audit DB JSON row",
+      "Log": "{\"event_id\":\"1001\",\"event_time\":\"2026-10-20 14:30:00\",\"username\":\"alice\",\"src_ip\":\"192.0.2.21\",\"action\":\"GRANT\",\"detail\":\"role=db_admin\"}",
+      "Fields": {
+        "event.name": "Database Security Audit",
+        "event.deviceEventClassId": "1001",
+        "event.sourceUserName": "alice",
+        "event.sourceAddress": "192.0.2.21",
+        "event.deviceAction": "GRANT",
+        "additionaldata.detail": "role=db_admin"
+      }
+    }
+  ]
+}

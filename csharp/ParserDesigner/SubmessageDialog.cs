@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using ParserCore;
 
 namespace ParserDesigner;
@@ -14,12 +15,14 @@ internal sealed class SubmessageDialog : Form
     private readonly UndoTextBox id = new() { Dock = DockStyle.Fill };
     private readonly CheckBox fallback = new() { Text = "Default for unknown IDs", AutoSize = true };
     private readonly Dictionary<string, TextBox> edits = [];
-    private readonly Label selection = new() { Dock = DockStyle.Top, Height = 34, Padding = new Padding(4), Font = new Font("Segoe UI Semibold", 11) };
+    private readonly Label selection = new() { Dock = DockStyle.Top, Height = 34, Padding = new Padding(4), Font = Theme.SubheadingFont };
     private readonly RichTextBox sample = new() { ReadOnly = true, Dock = DockStyle.Fill, DetectUrls = false };
     private readonly TextBox result = new() { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical };
+    private readonly System.Windows.Forms.Timer highlightDebounce = new() { Interval = 180 };
     private (int Message, int Pattern)? current;
     private bool switching;
     private int highlightVersion;
+    private CancellationTokenSource? highlightCancellation;
     private readonly SemaphoreSlim highlightWorker = new(1, 1);
     public string ResultSource
     {
@@ -104,7 +107,7 @@ internal sealed class SubmessageDialog : Form
                 Dock = DockStyle.Fill,
                 Multiline = key == "regex",
                 ScrollBars = key == "regex" ? ScrollBars.Vertical : ScrollBars.None,
-                Font = new Font("Consolas", 10)
+                Font = Theme.MonoFont
             };
             edits[key] = edit;
             Field(key, edit, key == "regex" ? 70 : 34);
@@ -113,24 +116,31 @@ internal sealed class SubmessageDialog : Form
         sample.Text = sampleLog;
         Field("Selected full log", sample, 60);
         var test = new Button { Text = "Test log with these changes", AutoSize = true };
-        test.Click += async (_, _) =>
+        async Task RunTestAsync()
         {
             try
             {
-                var parser = new ParserEvaluator(BuildSource());
+                string draft = BuildSource(validate: false);
                 string input = sample.Text;
                 test.Enabled = false;
-                var r = await Task.Run(() => parser.Evaluate(input));
+                var r = await Task.Run(() => new ParserEvaluator(draft).Evaluate(input));
                 if (!IsDisposed)
                     result.Text = r.Route + "\r\n" + r.Description;
             }
             catch (Exception ex) when (ex is FormatException or ArgumentException) { if (!IsDisposed) result.Text = ex.Message; }
             finally { if (!IsDisposed) test.Enabled = true; }
-        };
+        }
+        test.Click += async (_, _) => await RunTestAsync();
         Field("", test, 38);
         Field("Result", result, 66);
-        edits["regex"].MouseUp += async (_, _) => await HighlightGroupAsync();
-        edits["regex"].KeyUp += async (_, _) => await HighlightGroupAsync();
+        highlightDebounce.Tick += (_, _) => { highlightDebounce.Stop(); _ = HighlightGroupAsync(); };
+        void ScheduleHighlight()
+        {
+            highlightDebounce.Stop();
+            highlightDebounce.Start();
+        }
+        edits["regex"].MouseUp += (_, _) => ScheduleHighlight();
+        edits["regex"].KeyUp += (_, _) => ScheduleHighlight();
         bodyToken.TextChanged += (_, _) => ClearGroupHighlight();
         idToken.TextChanged += (_, _) => ClearGroupHighlight();
         id.TextChanged += (_, _) => ClearGroupHighlight();
@@ -151,6 +161,17 @@ internal sealed class SubmessageDialog : Form
         };
         fallback.CheckedChanged += (_, _) => id.Enabled = !fallback.Checked;
         Theme.Apply(this);
+        KeyDown += async (_, e) =>
+        {
+            if (e.KeyCode == Keys.F5)
+            {
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                await RunTestAsync();
+            }
+        };
+        FormClosing += (_, _) => { highlightDebounce.Stop(); highlightCancellation?.Cancel(); };
+        FormClosed += (_, _) => highlightDebounce.Dispose();
         HelpUi.Describe(bodyToken, "submessages", "Main regex token containing the submessage body (submessage.token), for example Body.");
         HelpUi.Describe(idToken, "submessages", "Token whose value selects the submessage (submessage.messageid.token), for example MessageID.");
         HelpUi.Describe(id, "submessages", "The exact ID value for this definition, for example LOGIN.");
@@ -282,21 +303,41 @@ internal sealed class SubmessageDialog : Form
             Rebuild(next, -1);
         }
     }
-    private string BuildSource()
+    private string BuildSource(bool validate = true)
     {
         Commit();
         model.BodyToken = bodyToken.Text;
         model.IdToken = idToken.Text;
         model.Trim = trim.Checked;
-        return model.Apply(original);
+        return model.Apply(original, validate);
+    }
+    private void PaintSample(Action paintAction)
+    {
+        if (sample.IsDisposed)
+            return;
+        int start = sample.SelectionStart, length = sample.SelectionLength;
+        SendMessage(sample.Handle, 0x000B, IntPtr.Zero, IntPtr.Zero);
+        try
+        {
+            paintAction();
+            sample.Select(Math.Min(start, sample.TextLength), Math.Min(length, Math.Max(0, sample.TextLength - start)));
+        }
+        finally
+        {
+            SendMessage(sample.Handle, 0x000B, (IntPtr)1, IntPtr.Zero);
+            sample.Invalidate();
+        }
     }
     private void ClearGroupHighlight()
     {
+        highlightDebounce.Stop();
         highlightVersion++;
-        int start = sample.SelectionStart, length = sample.SelectionLength;
-        sample.SelectAll();
-        sample.SelectionBackColor = sample.BackColor;
-        sample.Select(start, length);
+        highlightCancellation?.Cancel();
+        PaintSample(() =>
+        {
+            sample.SelectAll();
+            sample.SelectionBackColor = sample.BackColor;
+        });
     }
     private async Task HighlightGroupAsync()
     {
@@ -309,41 +350,48 @@ internal sealed class SubmessageDialog : Form
             result.Text = "The cursor is not inside a supported capturing group.";
             return;
         }
+        highlightCancellation = new CancellationTokenSource();
+        var cancellation = highlightCancellation.Token;
         int version = highlightVersion;
+        string draftSource = BuildSource(validate: false);
+        string input = sample.Text;
         try
         {
-            await highlightWorker.WaitAsync();
+            await highlightWorker.WaitAsync(cancellation);
+            ParserResult evaluated;
             try
             {
-                if (IsDisposed || version != highlightVersion)
+                if (IsDisposed || version != highlightVersion || cancellation.IsCancellationRequested)
                     return;
-                var parser = new ParserEvaluator(BuildSource());
-                string input = sample.Text;
-                var evaluated = await Task.Run(() => parser.Evaluate(input));
-                if (IsDisposed || version != highlightVersion)
-                    return;
-                if (evaluated.UsedSubmessage != selected.Message || evaluated.UsedPattern != selected.Pattern)
-                {
-                    result.Text = $"{evaluated.Route}\r\nThe selected pattern was not used for this log. {evaluated.Description}";
-                    return;
-                }
-                var captures = evaluated.Captures.Where(c => c.Stage == "Submessage" && c.Group == group.Number).ToArray();
-                int start = sample.SelectionStart, length = sample.SelectionLength;
+                evaluated = await Task.Run(() => new ParserEvaluator(draftSource).Evaluate(input, true, cancellation), cancellation);
+            }
+            finally { highlightWorker.Release(); }
+            if (IsDisposed || version != highlightVersion || cancellation.IsCancellationRequested)
+                return;
+            if (evaluated.UsedSubmessage != selected.Message || evaluated.UsedPattern != selected.Pattern)
+            {
+                result.Text = $"{evaluated.Route}\r\nThe selected pattern was not used for this log. {evaluated.Description}";
+                return;
+            }
+            var captures = evaluated.Captures.Where(c => c.Stage == "Submessage" && c.Group == group.Number).ToArray();
+            PaintSample(() =>
+            {
                 foreach (var capture in captures.Where(c => c.Length > 0))
                 {
                     sample.Select(capture.Index, capture.Length);
                     sample.SelectionBackColor = Color.LightSkyBlue;
                 }
-                sample.Select(start, length);
-                result.Text = $"{evaluated.Route} — group {group.Number} ({group.Name})\r\n" +
-                    (captures.Length == 0 ? "The group did not capture anything in this log." : string.Join("; ", captures.Select(c => $"{c.Name}: position {c.Index}, length {c.Length}")));
-            }
-            finally { highlightWorker.Release(); }
+            });
+            result.Text = $"{evaluated.Route} — group {group.Number} ({group.Name})\r\n" +
+                (captures.Length == 0 ? "The group did not capture anything in this log." : string.Join("; ", captures.Select(c => $"{c.Name}: position {c.Index}, length {c.Length}")));
         }
+        catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is FormatException or ArgumentException)
         {
             if (!IsDisposed && version == highlightVersion)
                 result.Text = ex.Message;
         }
     }
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    private static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr wParam, IntPtr lParam);
 }
