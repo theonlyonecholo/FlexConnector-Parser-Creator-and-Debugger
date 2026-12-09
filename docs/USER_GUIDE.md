@@ -83,7 +83,7 @@ event.deviceSeverity=Status
 event.message=Message
 severity.map.high.if.deviceSeverity=400..599
 
-Open parser loads a file and its main regex. Save writes the current configuration; Save as chooses another file. If the Regex field differs, the application offers to write it into the configuration. Applying a dialog does not save to disk.
+In the cross-platform edition, choose **Parser → Open parser…** to load a configuration and its main parser setting. **Save** writes the current configuration. **Save as…** chooses another file. If the working setting differs from the configuration, the application asks which value to use. Applying a dialog updates the editor.
 Load regex from configuration replaces the working expression with the configured value. Write regex to configuration updates the regex property, not the tokens. After changing groups, check token.count, names and dependent references.
 
 Properties files are read as Latin-1 or using their BOM. ASCII export with Unicode escapes preserves international characters. This is separate from the log file encoding setting.
@@ -230,7 +230,7 @@ Reference: guide, pp. 136–146.
 ## Log file testing and debugging
 
 ```text
-Test log file uses one parser for every line in a file. One physical line = one event, including empty lines. Multiline configuration does not combine lines here. Limits: 32 MB and 50,000 lines.
+The cross-platform log workbench splits the file according to the active parser family. Regex parsers can apply configured line filters and multiline rules. The WinForms edition tests one physical line at a time. Input files are limited to 32 MB.
 
 Workflow
 1. Select an encoding and Open logs. UTF-8 recognizes a BOM; use Latin-1 only for files in that encoding.

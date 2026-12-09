@@ -10,7 +10,7 @@ selected documented behavior. Check final results in the intended environment.
 - [Public reference for event categorization](https://www.microfocus.com/documentation/arcsight/arcsight-smartconnectors-8.4/flexconn_devguide/Content/convertFlex/Appendix_FlexConnectors_and_Categorization.htm)
 
 The [third-party license directory](licenses/) contains the notices for the
-included interface libraries and fonts. Application packages contain additional
+included interface libraries and fonts. The upstream D-Bus library notice is included for the bundled version. Application packages contain additional
 dependency notices and an inventory. Those notices apply to their respective
 components. The project currently has no project-wide redistribution license.
 

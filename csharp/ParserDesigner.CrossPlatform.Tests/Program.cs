@@ -160,6 +160,8 @@ internal static class Checks
         Field<TabControl>(main, "tabs").SelectedIndex = 0;
         var groups = Controls<StackPanel>(main).Select(b => Avalonia.Automation.AutomationProperties.GetName(b)).Where(n => n is "File" or "Parser" or "Testing").ToArray();
         Check(groups.SequenceEqual(["File", "Parser", "Testing"]), "main commands are grouped as File, Parser and Testing");
+        var parserGroup = Controls<StackPanel>(main).Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Parser");
+        Check(Controls<Button>(parserGroup).Any(b => b.Content?.ToString() == "Open parser…"), "Open parser is the first command in the Parser group");
         Check(Controls<Button>(main).Any(b => b.Content?.ToString() == "Event preview / tests…") && Controls<Button>(main).Any(b => b.Content?.ToString() == "Save"),
             "grouped commands remain individual buttons");
         await Capture(main, "main");

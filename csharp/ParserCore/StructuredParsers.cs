@@ -17,7 +17,7 @@ public sealed record StructuredEventResult(int EventIndex, string Route, IReadOn
     IReadOnlyDictionary<string, string?> AdditionalData);
 public sealed record StructuredEvaluationResult(bool Success, string Status, IReadOnlyList<StructuredEventResult> Events, string? Error = null);
 
-/// <summary>Shared helpers for non-regex connector parser parser families.</summary>
+/// <summary>Shared helpers for structured parser families.</summary>
 public static class StructuredParserHelpers
 {
     public const int MaxInputLength = 4 * 1024 * 1024;

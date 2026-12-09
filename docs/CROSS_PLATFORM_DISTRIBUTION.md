@@ -1,6 +1,7 @@
-# Connector Parser Studio 2.8.6 — native desktop application
+# Connector Parser Studio 2.8.7 — native desktop application
 
-An independent desktop application for creating and testing parser configurations.
+Connector Parser Studio edits parser configurations, previews extracted fields,
+and tests parsers against sample files.
 [Technical references and third-party notices](REFERENCES.md).
 
 This directory contains a self-contained application, including the .NET runtime.
@@ -34,7 +35,7 @@ organizational application policies may require approval from your IT team.
 
 ## Getting started
 
-Open a parser from `examples/` (including `examples/json/` and `examples/formats/`),
+Choose **Parser → Open parser…** and select a configuration from `examples/` (including `examples/json/` and `examples/formats/`),
 paste a corresponding sample into Message and press F5.
 Use Tokens, Submessages, Event mapping, Category maps and Severity / processors
 to edit the parser, and Event preview / tests to verify final event fields.

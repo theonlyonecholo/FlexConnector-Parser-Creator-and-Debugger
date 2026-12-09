@@ -15,7 +15,7 @@ marks them incomplete rather than guessing a parser type.
 
 | Family | Typical file suffixes | Primary properties | Example |
 | --- | --- | --- | --- |
-| Regex | `.sdkrfilereader.properties` | `regex` | `examples/sample-firewall.sdkrfilereader.properties` |
+| Regex | `.sdkrfilereader.properties` | `regex` | `examples/demo.sdkrfilereader.properties` |
 | JSON | `.jsonparser.properties`, `.sdkjsonfilereader.properties` | `trigger.node.location`, `token[n].location` | `examples/json/cloud-audit.jsonparser.properties` |
 | Delimited | `.sdkfilereader.properties` | `delimiter`, `delimited.delimiter` | `examples/formats/firewall-csv.sdkfilereader.properties` |
 | Key-value | `.sdkkeyvaluefilereader.properties`, `.keyvalueparser.properties` | `key.delimiter`, `key.value.delimiter` | `examples/formats/sysmon-kv.sdkkeyvaluefilereader.properties` |
@@ -29,11 +29,7 @@ keys, not XPath. A parser whose locations are only plain absolute paths such as
 document; then the main window evaluates it as XML (`ParserInspection.SampleFamilyHint`).
 Save it with a `.xmlparser.properties` name to make the choice permanent.
 
-Checked against the 2,700 parser files released with connector 8.5.2: every
-file is classified by its suffix; pasted without a name, 478 of 479 JSON parsers are
-detected as JSON and none as XML (the remainder have no family-specific keys).
-The 47 released `.xmlparser.properties` files use dotted node paths instead of
-XPath, and all of them load and evaluate:
+XML configurations can use dotted node paths as well as XPath:
 
 - `unique.element.path=root.children(Event)` selects each event element.
 - Token locations walk from the event element: `child(System).child(EventID).text`,
@@ -45,7 +41,7 @@ XPath, and all of them load and evaluate:
 The XML event location editor reads and writes whichever key the parser uses
 (`trigger.node.location` for XPath, `unique.element.path` for node paths).
 A duplicate token name produces a warning; the last non-null value wins.
-`examples/formats/waf-report.*` is an original node-path example with expected
+`examples/formats/waf-report.*` shows node paths with expected
 fields.
 
 ## JSON parsers

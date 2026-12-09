@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.8.7
+
+- Move Open parser to the Parser group in the desktop workbench.
+- Update editor labels and help to match the available options.
+- Restrict packaging to selected sample files and include the upstream D-Bus library notice.
+
 ## 2.8.6 — Independent edition
 
 - Adopt the Connector Parser Studio name and clarify source and affiliation.
@@ -100,7 +106,6 @@
 - Keep URLs and email addresses as plain editor text so capture highlights can split them correctly.
 - Add searchable connector field selection to submessage mappings, sharing the persistent custom field catalog.
 - Search submessage IDs, patterns and mapping values while preserving draft edits and original indices.
-- Check token/field behavior against the supplied connector parser 8.4.3 guide (October 2023).
 
 ## 2.6.0 — 2026-10-20
 

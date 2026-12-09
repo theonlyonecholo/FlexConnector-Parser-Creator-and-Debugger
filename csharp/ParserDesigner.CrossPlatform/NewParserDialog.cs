@@ -84,7 +84,7 @@ internal sealed class NewParserDialog : Window
         {
             Padding = new Thickness(18),
             Child = Ui.Rows("Auto,*,Auto",
-                Ui.Label("Choose a connector parser parser family to create a working starter configuration and sample message."),
+                Ui.Label("Choose a parser family to create a starter configuration and sample message."),
                 Ui.Columns("240,*",
                     list,
                     Ui.Rows("Auto,Auto,2*,Auto,*",

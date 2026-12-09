@@ -1,9 +1,9 @@
 # Publishing this project on GitHub
 
-For version 2.0 use `scripts/verify-cross-platform.ps1` (or the Bash equivalent)
+For the cross-platform edition, use `scripts/verify-cross-platform.ps1` (or the Bash equivalent)
 and `scripts/package-cross-platform.ps1`. The new package has `app/linux-x64/`
 and `app/win-x64/`, each with its own runtime, notices and checksums. Attach separate
-platform archives to a Release. The older `scripts/package.ps1` builds the WinForms
+platform archives to a Release. The `scripts/package.ps1` script packages the WinForms
 distribution described below. See [cross-platform packaging](CROSS_PLATFORM.md).
 
 The prepared directory is an independent repository root: source, documentation,
@@ -13,6 +13,9 @@ alongside the sources. For release downloads, ZIP `app/` and attach it to a GitH
 Release; retain the runtime requirement in the release description.
 
 ## First upload
+
+Before publishing, confirm permission to distribute the project and its contributions.
+This repository has no project-wide license. Keep each bundled dependency's notices.
 
 1. Open the prepared directory in GitHub Desktop or another Git client.
 2. Initialize a repository in this directory, review the files and create a commit.
@@ -37,21 +40,17 @@ your preferred Git client. Do not paste access tokens into source or scripts.
 Synthetic `.log` examples remain included because they are
 part of the regression tests.
 
-The third-party `FlexConn_DevGuide.pdf` is preserved locally but excluded from Git
-by default. The application and its built-in help do not need this PDF to run.
+Package scripts exclude PDF manuals. Bundled samples are selected by `scripts/packaged-examples.txt`.
 Do not commit vendor material such as manuals, shipped connector parsers, map
 files or samples copied from them. Examples and fixtures must be original,
 synthetic content (documentation IP ranges such as 192.0.2.0/24, invented
 product names), and help text must be written in the project's own words with
-page references to the public guides. No license has
-been invented for the repository; the owner must choose one appropriate to the
-project.
+page references to the public guides.
 
 ## Updating a release
 
-Run `scripts/verify.ps1`, create a new package directory with `scripts/package.ps1`,
-and update the published sources and `app/` together. This avoids distributing an
-EXE that predates the code in the same commit. Regenerate SHA-256 hashes through
-the packaging script. Never copy arbitrary DLLs from other build configurations.
+Use the verification and packaging scripts for the intended edition. Publish
+matching source and application packages from the same build. The packaging
+script generates the SHA-256 manifest for each application package.
 
 The package does not initialize Git or upload files automatically.

@@ -13,7 +13,7 @@ The catalog also follows the public event format reference, Version 27 (April 20
 Manage fields opens the local catalog editor. New field creates a definition; Save definition persists its key, type, length, restrictions and source. Editing a built-in creates a local override. Remove override / custom field restores the vendor entry or removes a custom entry. Existing parser assignments are retained.
 Save before switching entries or closing; unsaved form changes are discarded. Saved catalog changes remain even if you cancel the mapping dialog.
 Definitions are stored in event-fields.json under the user's local application-data directory / ConnectorParserStudio. The exact path is shown in the manager. They survive restarts and upgrades. No server is contacted.
-Adding an entry does not create a field in connector's schema. Verify target support. Type names are editable for future vendor additions, but defining a type does not implement its conversion.
+Adding an entry does not create a field in the target connector's schema. Verify target support. Type names are editable for future vendor additions, but defining a type does not implement its conversion.
 """),
         new("presets", "Regex preset library and selection groups", """
 The cross-platform main and submessage regex editors share Regex presets. Select literal text in the regex editor, such as 192.0.2.1, then open the library, choose IPv4 and click Check and replace selection.
@@ -27,18 +27,16 @@ This is a .NET preview; validate the parser in the target connector Java runtime
         new("assistance", "Cross-platform: regex elements and configuration checks", """
 Use Check configuration to see suggested fixes in Diagnostics.
 
-Whitespace-separated and key=value fields, including quoted values, are supported. Similar structures yield a main regex and tokens. Different structures yield ordered alternatives in a default submessage. Known keys suggest event fields; unknown fields use up to six custom-string slots. Textual severity labels use conventional mappings that require review. Numeric severity scales, extra processor files and timestamp formats require manual configuration. Matching all supplied samples does not prove correctness on unseen events.
-
-In Event mapping, snippets show raw tokens from the first match of the working regex and Message. Repeated groups use their last capture. Hover for more text. String constants can be displayed, but general connector operations, submessage overrides and conversions are not executed by this preview.
+In Event mapping, snippets show tokens from the first extracted event or regex match in Message. Repeated regex groups show the last capture. Hover for more text. Use Event preview / tests to see supported conversions, mappings and downstream processors.
 
 Press F5 and open Regex elements. Use the Element arrows, select a row or click inside the regex on that tab. The selected source element and its text spans are highlighted, including literals, classes, quantifiers and groups. Repeated elements may have multiple captures. Zero-length assertions show positions; skipped alternatives have no captures.
 
 Element stepping follows source order, not internal backtracking. When the complete regex fails, PARTIAL may highlight a matching prefix in orange. Use Regex elements or the Element arrows to inspect it. This is a prefix hypothesis, not the engine's first failure; actual parser matching and routing remain unsuccessful. The capture table still requires a complete match. Partial probes keep quantifiers intact and do not enter unfinished repeated groups or lookarounds. The search is bounded to two seconds. Unsupported constructs (backreferences, named/balancing groups, conditionals, inline flags/comments and nested classes) are explained in Diagnostics; capture debug remains available.
 
-In the cross-platform Submessages workbench, The extracted submessage.token value and Regex remain visible above tabs for Captures, Regex elements, Fields / types, Mappings and Diagnostics. Press F5 or enable Automatic preview. Capture rows and regex groups highlight positions relative to the body token; Element arrows also select literals and other atoms. The selected pattern is tested independently against the body, even if another alternative wins routing. Actual route remains visible separately; a NOT used notice prevents confusing this independent preview with connector routing. Editing cancels stale previews. The Original log tab holds the editable full event. Body and ID token dropdowns list declared main tokens. Changing the body token or original log automatically re-extracts the body. Pattern edits keep the body visible even if a submessage regex is invalid. Press F5 to refresh debugging; the body label explains extraction failures. Trim submessage affects matching while the view preserves the raw token. These controls are shared by Windows, Linux and macOS builds.
+In the cross-platform Submessages workbench, the extracted submessage.token value and Regex remain visible above tabs for Captures, Regex elements, Fields / types, Mappings and Diagnostics. Press F5 or enable Automatic preview. Capture rows and regex groups highlight positions relative to the body token; Element arrows also select literals and other atoms. The selected pattern is tested independently against the body, even if another alternative wins routing. Actual route remains visible separately; a NOT used notice prevents confusing this independent preview with connector routing. Editing cancels stale previews. The Original log tab holds the editable full event. Body and ID token dropdowns list declared main tokens. Changing the body token or original log automatically re-extracts the body. Pattern edits keep the body visible even if a submessage regex is invalid. Press F5 to refresh debugging; the body label explains extraction failures. Trim submessage affects matching while the view preserves the raw token. These controls are shared by Windows, Linux and macOS builds.
 """),
         new("appearance", "Appearance: theme, density and command groups", """
-The cross-platform main window groups its commands: File (New, Open, Save, Save as, Load message), Parser (Tokens, Submessages, Event mapping, Category maps, Severity / processors) and Testing (Event preview / tests, Test log file).
+In the cross-platform main window, choose Parser > Open parser to load a configuration. The File group contains New, Save, Save as and Load message. The Testing group contains Event preview / tests and Test log file.
 
 The two selectors in the header change the appearance of every open window immediately:
 Theme: Light, Dark, or System theme (follows the operating system setting).
@@ -244,7 +242,7 @@ Local testing performs routing and regex matching; fields are labels. It does no
 Reference: guide, pp. 136–146.
 """),
         new("batch", "Log file testing and debugging", """
-Test log file uses one parser for every line in a file. One physical line = one event, including empty lines. Multiline configuration does not combine lines here. Limits: 32 MB and 50,000 lines.
+Test log file in the cross-platform edition uses the selected parser family to split a sample file into events. Regex parsers can use configured line filters and multiline rules. The WinForms edition tests one physical line at a time. Input files are limited to 32 MB.
 
 Workflow
 1. Select an encoding and Open logs. UTF-8 recognizes a BOM; use Latin-1 only for files in that encoding.

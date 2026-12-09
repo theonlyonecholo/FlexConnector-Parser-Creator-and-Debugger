@@ -5,6 +5,7 @@ param(
     [string]$PackageCache = ''
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'packaging-content.ps1')
 function Get-RelativePath([string]$BasePath, [string]$TargetPath) {
     $base = [IO.Path]::GetFullPath($BasePath).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
     $target = [IO.Path]::GetFullPath($TargetPath)
@@ -42,7 +43,7 @@ try {
             $launcherText = [IO.File]::ReadAllText((Join-Path $repositoryRoot "scripts/linux/$launcher"))
             [IO.File]::WriteAllText((Join-Path $output $launcher), $launcherText.Replace("`r`n", "`n"), [Text.UTF8Encoding]::new($false))
         }
-        Copy-Item -LiteralPath (Join-Path $repositoryRoot 'examples') -Destination (Join-Path $output 'examples') -Recurse
+        Copy-PackagedExamples $repositoryRoot $output
         $licenses = Join-Path $output 'licenses'
         New-Item -ItemType Directory -Path $licenses | Out-Null
         Copy-Item -Path (Join-Path $repositoryRoot 'docs/licenses/*') -Destination $licenses
@@ -79,11 +80,17 @@ THE SOFTWARE.
             $meta = $xml.package.metadata
             $name = "$($meta.id)-$($meta.version)"
             $inventory.Add("$name | $($meta.license.InnerText) | $($meta.repository.url)")
-            if ($meta.license.InnerText -eq 'MIT') {
-                $copyright = if ($meta.copyright) { [string]$meta.copyright } else { "Copyright: $($meta.authors)" }
+            $upstream = @(Get-ChildItem -LiteralPath $directory -File | Where-Object Name -Match '^(LICEN[CS]E|COPYING|THIRD.PARTY|NOTICE)')
+            $licenseFiles = @($upstream | Where-Object Name -Match '^(LICEN[CS]E|COPYING)')
+            $localNotice = Get-ChildItem -LiteralPath $licenses -File | Where-Object Name -Like "$name-COPYING*"
+            if ($meta.license.InnerText -eq 'MIT' -and !$licenseFiles.Count -and !$localNotice) {
+                $copyright = [string]$meta.copyright
+                if ([string]::IsNullOrWhiteSpace($copyright)) {
+                    throw "Missing upstream copyright notice for $name. Add the versioned notice to docs/licenses."
+                }
                 [IO.File]::WriteAllText((Join-Path $licenses "$name-MIT.txt"), "$copyright`n`n$mit`n")
             }
-            foreach ($notice in Get-ChildItem -LiteralPath $directory -File | Where-Object Name -Match '^(LICENSE|LICENCE|THIRD.PARTY|NOTICE)') {
+            foreach ($notice in $upstream) {
                 Copy-Item -LiteralPath $notice.FullName -Destination (Join-Path $licenses "$name-$($notice.Name)")
             }
         }
@@ -97,7 +104,7 @@ THE SOFTWARE.
     foreach ($directory in @('.github', 'csharp', 'docs', 'examples', 'scripts')) {
         foreach ($file in Get-ChildItem -LiteralPath (Join-Path $repositoryRoot $directory) -Recurse -File) {
             $relative = Get-RelativePath $repositoryRoot $file.FullName
-            if ($relative -match '(^|[\\/])(bin|obj|\.vs|screenshots)([\\/]|$)' -or $file.Name -like '*.user') { continue }
+            if (!(Test-PackageSourceFile $relative)) { continue }
             $target = Join-Path $Destination $relative
             New-Item -ItemType Directory -Force -Path (Split-Path $target -Parent) | Out-Null
             Copy-Item -LiteralPath $file.FullName -Destination $target

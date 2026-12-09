@@ -159,7 +159,7 @@ internal sealed class MappingDialog : Window
         {
             Padding = new Thickness(18),
             Child = Ui.Rows("Auto,Auto,Auto,*,Auto,Auto",
-            Ui.Label("Assign tokens, constants or expressions to event fields or additionaldata.name entries. Add the draft to the table, then apply.\nSnippets use the first match of the working regex against Message (last repeated capture). Hover for more text.\nValues are raw, before type/format conversion. String constants are shown; other connector operations are not executed."),
+            Ui.Label("Assign tokens, constants or expressions to event fields or additionaldata.name entries. Add each assignment to the table, then apply.\nSnippets show values from the first extracted event or regex match. Repeated groups show the last capture. Hover for more text.\nUse Event preview / tests to check conversions and supported expressions."),
             Ui.Stack(Ui.Bar(fields, manage, additionalData, tokenSearch, tokens), Ui.Columns("*,140,2*", field, mode, value), draftSnippet),
             Ui.Stack(Ui.Bar(add, clearDraft), new ScrollViewer { MaxHeight = 78, Content = fieldDetails }),
             new ScrollViewer { Content = table }, new ScrollViewer { MaxHeight = 88, Content = diagnostics },

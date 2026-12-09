@@ -53,10 +53,8 @@ clickable-link generation is disabled so capture coloring and element selection
 can split a URL into protocol, hostname, path or any other matched segments.
 Text, matching behavior and copied values remain unchanged.
 
-## Documentation checked
+## Technical reference
 
-The user-supplied `flexconn_devguide_2023.pdf` identifies itself as
-**connectors 8.4.3, October 2023**. Printed pages 156–158 describe
-the ID/body token distinction, ordered patterns and positional event fields,
-including explicit types/formats. The PDF is not bundled in this repository.
-The existing field catalog keeps its later CE 24.3 metadata.
+The [public submessage reference](https://www.microfocus.com/documentation/arcsight/arcsight-smartconnectors-8.4/flexconn_devguide/Content/convertFlex/Sub_Messages.htm)
+describes the ID and body tokens, ordered patterns and positional event fields.
+See the [event field catalog](EVENT_FIELD_CATALOG.md) for field metadata.

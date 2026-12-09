@@ -150,8 +150,7 @@ Duplicate getter tuples follow the connector: the first row wins and the trace n
 the ignored duplicates. `!Flags EnfrcUniqID` (unique IDs enforced) rejects them.
 Unavailable or unsupported processing stops later processors rather than
 pretending they ran. Files are limited to 4 MB, 100,000 rows and 128 columns.
-All 319 map files shipped with connector 8.5.2 load.
-Paths must resolve beneath the selected root; use trusted local dependencies.
+Dependency references are checked against the selected root using normalized paths. Use trusted local files and directories.
 
 ## Chained parser extra processors
 
@@ -240,8 +239,4 @@ and a local `categorizer/` directory opts into native categorizer preview after
 supported processing. Batch testing now also runs event processing and shows
 category values and incomplete processing separately from regex matches.
 
-The implementation was checked against the public
-[connector parser Developer's Guide, CE 24.3, July 2024](https://www.microfocus.com/documentation/arcsight/arcsight-smartconnectors-25.1/pdfdoc/flexconn_devguide/flexconn_devguide.pdf)
-(in particular map files and extra processors) and the official
-[Sub Messages documentation](https://www.microfocus.com/documentation/arcsight/arcsight-smartconnectors-8.4/flexconn_devguide/Content/convertFlex/Sub_Messages.htm).
-The PDF's own version is CE 24.3 despite the hosting URL containing 25.1.
+See [technical references](REFERENCES.md) for map file, extra processor and submessage syntax.

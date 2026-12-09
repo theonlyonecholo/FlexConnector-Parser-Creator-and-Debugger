@@ -1,23 +1,13 @@
 # Connector Parser Studio
 
-An independent desktop application for creating and testing parser configurations. See [technical references and third-party notices](docs/REFERENCES.md).
+Connector Parser Studio is a desktop application for editing parser configurations, previewing extracted fields, and testing parsers against sample files.
 
-Version 2.8.1 adds offline authoring, evaluation and batch
-testing for JSON, delimited, key-value, XML and database parsers, along with
-downstream extra-processor chaining (`json`, `regex`, `delimited`, `keyvalue`,
-`standardkeyvalue`, `xml` and `map`). See
-[Parser formats and extra processors](docs/PARSER_FORMATS.md) for details and
-worked examples. Version 2.8 also includes editable category CSV maps, a
-persistent category dictionary, searchable token snippets and categorization
-results in batch log testing; see [Category maps](docs/CATEGORY_MAPS.md).
-
-A cross-platform desktop workbench for authoring connector parsers
-across regex, JSON, delimited, key-value, XML and database configurations.
+Work with regex, JSON, delimited, key-value, XML and database configurations.
 Build a parser from sample logs, inspect capture groups or structured fields,
 define tokens and event mapping, and test against sample files.
 
 The new application uses **C# / Avalonia / .NET 10**. Its interface and built-in
-help, source comments and documentation are English. Current release: **2.8.6**.
+help, source comments and documentation are English. Current release: **2.8.7**.
 The native interface has been tested on Windows and Ubuntu 26.04 under WSLg.
 macOS targets are available from source but have not been runtime-tested.
 The original WinForms application remains available for Windows.
@@ -33,7 +23,7 @@ See [release notes](CHANGELOG.md) and the [cross-platform guide](docs/CROSS_PLAT
 - [Offline event preview and expected-field tests](docs/EVENT_PIPELINE.md), with dependency checks, downstream processors, an ordered field-write trace and a searchable field table.
 - Target-version schema profiles that check final field types, lengths, ranges and allowed values, aligned with the [field catalog](docs/EVENT_FIELD_CATALOG.md) and the event format reference (Version 27).
 - Optional Java regex check that reports java.util.regex/.NET differences and, with a JDK installed, runs the real Java engine.
-- dotted XML node paths (`unique.element.path`), the NT subparser and regex/range/expression map files, for local testing.
+- Dotted XML node paths (`unique.element.path`), the NT subparser and regex/range/expression map files for local testing.
 - Parser-family inspection and duplicate-key diagnostics with source locations.
 - Regex preview with capture colors, group-to-message navigation and diagnostics.
 - Token generation with captured-text snippets, type selection and a format builder.
@@ -82,7 +72,7 @@ its build/run requirements are documented in [distribution details](docs/DISTRIB
 
 ## Quick start
 
-1. Use **Open…** to load an example from `examples/`.
+1. Use **Parser → Open parser…** to load an example from `examples/`.
 2. Paste a log into **Message** and edit the decoded expression in **Regex**.
 3. Press **F5**. Click a capturing group to highlight its captured text.
 4. Use the toolbar to configure **Tokens**, **Submessages**, **Event mapping** and severity.

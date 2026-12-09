@@ -122,11 +122,11 @@ internal sealed partial class MainWindow : Window
         var toolbar = Ui.Bar([
             .. Ui.Group("File", false,
                 Command("New…", NewParserAsync, "Start a new parser from a template (Regex, JSON, Delimited, Key-value, XML, or Database)."),
-                Command("Open…", OpenAsync, "Open a .properties parser (Regex, JSON, Delimited, Key-value, XML, or Database)."),
                 Command("Save", () => SaveAsync(false), "Save configuration and optionally synchronize the working pattern/setting. Ctrl+S."),
                 Command("Save as…", () => SaveAsync(true), "Save the parser to another file."),
                 Command("Load message…", LoadMessageAsync, "Load a sample log, JSON, CSV, or XML file into Message.")),
             .. Ui.Group("Parser", true,
+                Command("Open parser…", OpenAsync, "Open a .properties parser configuration."),
                 Command("Tokens…", EditTokensAsync, "Configure named tokens and formats for the active parser family."),
                 submessagesButton,
                 Command("Event mapping…", EditMappingAsync, "Assign tokens, constants or expressions to event fields and additionaldata entries."),

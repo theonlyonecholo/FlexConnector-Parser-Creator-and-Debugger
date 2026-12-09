@@ -4,7 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <Version>2.8.6</Version>
+    <Version>2.8.7</Version>
     <Product>Connector Parser Studio</Product>
   </PropertyGroup>
 </Project>

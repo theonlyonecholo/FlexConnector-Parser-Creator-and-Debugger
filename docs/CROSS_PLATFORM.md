@@ -1,4 +1,4 @@
-# Cross-platform desktop edition — 2.8.6
+# Cross-platform desktop edition — 2.8.7
 
 This edition uses C# / .NET 10, Avalonia 12.1.4 and AvaloniaEdit 12.0.0.
 Both regex editors include a persistent local [regex preset library](REGEX_PRESETS.md)
@@ -109,7 +109,7 @@ Tests exercise real native controls: group highlighting, 100-step undo/redo,
 searchable help, token snippets/formats, JSON and structured token editors,
 mapping/severity export, submessage editing, batch routing, filters, selection
 retention and stale progress handling.
-The 136 core regressions cover parser semantics across all six parser families,
+The core regressions cover parser semantics across all six parser families,
 dotted XML node paths, chained and conditional extra processors (including the NT
 subparser and regex/range/expression map files), schema profiles, Java regex checks, severity normalization, multiline and
 line-filter rules, file round trips, configuration checks and regex-element
@@ -121,6 +121,8 @@ are not automated by the regression executable.
 ## Usage and differences from WinForms
 
 - The wrapping toolbar groups its actions under File, Parser and Testing captions.
+  Choose **Parser → Open parser…** for configurations and **File → Load message…**
+  for sample data.
   The header selects the theme (Light, Dark, System) and density (Comfortable,
   Compact); the choice applies immediately and is saved per user.
 - **Java regex check…** (regex mode) compares the working regex in .NET and

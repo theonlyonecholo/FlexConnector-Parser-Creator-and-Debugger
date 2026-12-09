@@ -1,7 +1,8 @@
-# Create a clean, independent GitHub-ready copy without modifying the source tree.
+# Create a source and application bundle for the WinForms edition.
 param([string]$Destination = '')
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'packaging-content.ps1')
 $repositoryRoot = Split-Path $PSScriptRoot -Parent
 if ([string]::IsNullOrWhiteSpace($Destination)) {
     $Destination = Join-Path $repositoryRoot 'GitHub-Ready/Connector-Parser-Studio'
@@ -18,15 +19,15 @@ foreach ($directory in @('csharp', 'docs', 'examples', 'scripts')) {
     $sourceDirectory = Join-Path $repositoryRoot $directory
     foreach ($file in Get-ChildItem -LiteralPath $sourceDirectory -Recurse -File) {
         $relative = [IO.Path]::GetRelativePath($repositoryRoot, $file.FullName)
-        if ($relative -match '(^|[\\/])(bin|obj|\.vs|__history|__recovery)([\\/]|$)' -or $file.Name -like '*.user') { continue }
+        if (!(Test-PackageSourceFile $relative)) { continue }
         $target = Join-Path $Destination $relative
         New-Item -ItemType Directory -Force -Path (Split-Path $target -Parent) | Out-Null
         Copy-Item -LiteralPath $file.FullName -Destination $target
     }
 }
-# Copy only repository metadata and the optional local reference document.
+# Copy only repository metadata.
 foreach ($file in Get-ChildItem -LiteralPath $repositoryRoot -File -Force) {
-    if ($file.Name -in @('.gitignore', '.gitattributes', '.editorconfig', 'README.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'FlexConn_DevGuide.pdf')) {
+    if ($file.Name -in @('.gitignore', '.gitattributes', '.editorconfig', 'README.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'global.json')) {
         Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $Destination $file.Name)
     }
 }

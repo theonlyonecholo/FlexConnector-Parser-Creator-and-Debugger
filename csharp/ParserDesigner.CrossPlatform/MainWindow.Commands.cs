@@ -61,7 +61,7 @@ internal sealed partial class MainWindow
         await Ui.Guard(this, async () => saved = await SaveAsync(false));
         return saved;
     }
-    private static FilePickerFileType PropertiesType => new("connector parser parser") { Patterns = ["*.properties"] };
+    private static FilePickerFileType PropertiesType => new("Parser configurations") { Patterns = ["*.properties"] };
     private async Task NewParserAsync()
     {
         if (!await ConfirmDiscardAsync())

@@ -142,7 +142,7 @@ public sealed class EventFieldCatalog(string path)
                 Source = CefSource
             };
         }
-        Cef("agentSeverity", "Unknown, Low, Medium, High or Very-High; The event format also accepts 0 = Unknown, 1–3 Low, 4–6 Medium, 7–8 High, 9–10 Very-High. Normally set by the severity map.");
+        Cef("agentSeverity", "Unknown, Low, Medium, High or Very-High. Numeric values are also accepted: 0 = Unknown, 1–3 = Low, 4–6 = Medium, 7–8 = High and 9–10 = Very-High. Typically set by the severity map.");
         Cef("eventOutcome", "Outcome of the event, usually success or failure.");
         Cef("reason", "Why an audit event was generated, for example \"Bad password\" or \"Unknown user\".");
         Cef("deviceDirection", "0 .. 1 (0 = inbound, 1 = outbound).");

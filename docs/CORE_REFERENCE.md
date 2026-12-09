@@ -87,7 +87,7 @@ definitions with no pattern. Limits are 1,000 definitions and 5,000 total patter
 
 ## EventMapping.cs
 
-- `Fields`: catalog of event field types (connector parser table plus the CEF Version 27
+- `Fields`: catalog of event field types (connector parser table plus the event format reference (Version 27)
   producer fields); custom fields remain supported.
 - `Load` / `IsDirectField` / `IsAdditionalDataField` / `IsMappingTarget`: select direct
   `event.name`-style assignments and `additionaldata.name` entries. `additionaldata.enabled`
@@ -109,7 +109,7 @@ definitions with no pattern. Limits are 1,000 definitions and 5,000 total patter
 ## EventFieldCatalog.cs
 
 `EventFieldCatalog.BuiltIn` holds the documented type, length, restriction and source
-of every `EventMapping.Fields` entry (connector parser CE 24.3 pp. 184–189; CEF Version 27
+of every `EventMapping.Fields` entry (connector parser CE 24.3 pp. 184–189; event format reference (Version 27)
 for the added producer fields and the interface lengths, `CefSource`). Local overrides
 and additions are stored in `event-fields.json`; see [Event field catalog](EVENT_FIELD_CATALOG.md).
 
